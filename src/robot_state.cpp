@@ -43,6 +43,8 @@ std::unordered_map<std::string, rtde_type_variant_> RobotState::state_types_ {
     { "standard_analog_input1", double() },
     { "standard_analog_output0", double() },
     { "standard_analog_output1", double() },
+    { "tool_analog_input0", double() },
+    { "tool_analog_input1", double() },
     { "ft_raw_wrench", std::vector<double>() },
     { "payload", double() },
     { "payload_cog", std::vector<double>() },
