@@ -46,6 +46,16 @@
 
 .linux-polyscopetest:
   extends: .CI-common-linux
+  # make a docker daemon available for test to use
+  services:
+    - name: docker:dind
+      entrypoint: ["env", "-u", "DOCKER_HOST"]
+      command: ["dockerd-entrypoint.sh"]
+  variables:
+    DOCKER_HOST: tcp://docker:2375/
+    DOCKER_DRIVER: overlay2
+    # See https://github.com/docker-library/docker/pull/166
+    DOCKER_TLS_CERTDIR: ""
   before_script:
     - echo "BEFORE -- running the before script"
     - until docker info; do sleep 1; done
