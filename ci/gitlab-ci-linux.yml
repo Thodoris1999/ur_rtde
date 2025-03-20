@@ -93,6 +93,8 @@
     DOCKER_TLS_CERTDIR: ""
     CIBW_BEFORE_ALL_LINUX: "yum install -y wget && bash ci/build-boost.sh"
     CIBW_SKIP: "*-musllinux*"
+  before_script:
+    - echo "BEFORE -- running the before linux-cibuildwheel script"
   script:
     - curl -sSL https://get.docker.com/ | sh
     - python -m pip install cibuildwheel==2.19.2
