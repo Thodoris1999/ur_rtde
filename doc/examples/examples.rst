@@ -104,7 +104,7 @@ Python:
 Use with ExternalControl UR Cap
 ===============================
 ur_rtde can be used together with UR's `ExternalControl UR Cap <https://github.com/UniversalRobots/Universal_Robots_ExternalControl_URCap>`_
-which is also used for the Universal Robot's ROS driver.
+which is also used for the Universal Robot's ROS and ROS2 driver.
 
 You can download the UR Cap from
 `here <https://github.com/UniversalRobots/Universal_Robots_ROS_Driver/blob/master/ur_robot_driver/resources/externalcontrol-1.0.4.urcap>`_.
