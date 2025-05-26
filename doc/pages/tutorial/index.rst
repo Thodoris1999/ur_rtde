@@ -8,3 +8,4 @@ Currently the following tutorials are available:
    :maxdepth: 1
 
    getting_started
+   external_control_urcap

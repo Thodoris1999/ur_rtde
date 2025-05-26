@@ -7,6 +7,5 @@ specifications, APIs, architecture.
    :maxdepth: 1
 
    api
+   architecture
    bibliography
-
-

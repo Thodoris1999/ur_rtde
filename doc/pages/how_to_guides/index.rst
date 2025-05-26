@@ -8,5 +8,4 @@ Currently the following How-to guides are available.
    :maxdepth: 1
 
    installation
-
-
+   record_data
