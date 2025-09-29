@@ -163,6 +163,8 @@ PYBIND11_MODULE(rtde_control, m)
            py::call_guard<py::gil_scoped_release>());
   control.def("setTcp", &RTDEControlInterface::setTcp, DOC(ur_rtde, RTDEControlInterface, setTcp),
            py::call_guard<py::gil_scoped_release>());
+  control.def("setToolVoltage", &RTDEControlInterface::setToolVoltage, DOC(ur_rtde, RTDEControlInterface, setToolVoltage),
+           py::call_guard<py::gil_scoped_release>());
   control.def("getInverseKinematics", &RTDEControlInterface::getInverseKinematics,
            DOC(ur_rtde, RTDEControlInterface, getInverseKinematics),
               py::arg("x"), py::arg("qnear") = std::vector<double>(),

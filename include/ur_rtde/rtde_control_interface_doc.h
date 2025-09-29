@@ -667,6 +667,14 @@ flange coordinate system to the TCP as a pose.
 Parameter ``tcp_offset``:
     A pose describing the transformation of the tcp offset.)doc";
 
+static const char *__doc_ur_rtde_RTDEControlInterface_setToolVoltage =
+R"doc(Sets the voltage level for the power supply that delivers power to the
+connector plug in the tool flange of the robot. The votage can be 0, 12 or 24
+volts.
+
+Parameter ``voltage``
+    The voltage (as an integer) at the tool connector, integer: 0, 12 or 24.)doc";
+
 static const char *__doc_ur_rtde_RTDEControlInterface_setWatchdog =
 R"doc(Enable a watchdog for the communication with a specified minimum
 frequency for which an input update is expected to arrive. The
