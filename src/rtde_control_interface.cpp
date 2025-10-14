@@ -3,6 +3,8 @@
 #include <ur_rtde/rtde_control_interface.h>
 #include <ur_rtde/rtde_utility.h>
 #include <ur_rtde/script_client.h>
+
+#include <cstddef>
 #if !defined(_WIN32) && !defined(__APPLE__)
 #include <urcl/script_sender.h>
 #endif
@@ -76,31 +78,7 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
     }
   }
 
-  // Create a connection to the dashboard server
-  db_client_ = std::make_shared<DashboardClient>(hostname_);
-  db_client_->connect();
-  PolyScopeVersion polyscope_version(db_client_->polyscopeVersion());
-  if (polyscope_version.major == 5 && polyscope_version.minor > 5)
-  {
-    serial_number_ = db_client_->getSerialNumber();
-  }
-
-  // Only check if in remote on real robot or when not using the ExternalControl UR Cap.
-  if (!use_external_control_ur_cap_)
-  {
-    // 192.168.56.101 is the CI ursim test ip address.
-    if (hostname_ != "localhost" && hostname_ != "127.0.0.1" && hostname_ != "192.168.56.101")
-    {
-      if (polyscope_version.major == 5 && polyscope_version.minor > 5)
-      {
-        // Check if robot is in remote control
-        if (!db_client_->isInRemoteControl())
-        {
-          throw std::logic_error("ur_rtde: Please enable remote control on the robot!");
-        }
-      }
-    }
-  }
+  // Connect to the RTDE interface and get the controller version
   no_bytes_avail_cnt_ = 0;
   port_ = 30004;
   custom_script_running_ = false;
@@ -108,6 +86,41 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   rtde_->connect();
   rtde_->negotiateProtocolVersion();
   versions_ = rtde_->getControllerVersion();
+
+  if (verbose_)
+  {
+    std::cout << "PolyScope major version: " << versions_.major << std::endl;
+    std::cout << "PolyScope minor version: " << versions_.minor << std::endl;
+  }
+
+  if (versions_.major < 10)
+  {
+    // --- Only for PolyScope 5 ---
+    // Create a connection to the dashboard server
+    db_client_ = std::make_shared<DashboardClient>(hostname_);
+    db_client_->connect();
+    if (versions_.major == 5 && versions_.minor > 5)
+    {
+      serial_number_ = db_client_->getSerialNumber();
+    }
+
+    // Only check if in remote on real robot or when not using the ExternalControl UR Cap.
+    if (!use_external_control_ur_cap_ && !(flags & FLAG_DISABLE_REMOTE_CONTROL_CHECK))
+    {
+      // 192.168.56.101 is the CI ursim test ip address.
+      if (hostname_ != "localhost" && hostname_ != "127.0.0.1" && hostname_ != "192.168.56.101")
+      {
+        if (versions_.major == 5 && versions_.minor > 5)
+        {
+          // Check if robot is in remote control
+          if (!db_client_->isInRemoteControl())
+          {
+            throw std::logic_error("ur_rtde: Please enable remote control on the robot!");
+          }
+        }
+      }
+    }
+  }
 
   if (frequency_ < 0)  // frequency not specified, set it based on controller version.
   {
@@ -122,7 +135,11 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
 
   // Create a connection to the script server
   script_client_ = std::make_shared<ScriptClient>(hostname_, versions_.major, versions_.minor);
-  script_client_->connect();
+  if (versions_.major < 10)
+  {
+    // For PolyScopeX we do not connect with the script client.
+    script_client_->connect();
+  }
 
   // If user want to use upper range of RTDE registers, add the register offset in control script
   if (use_upper_range_registers_)
@@ -168,7 +185,7 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
     throw std::logic_error("Failed to start RTDE data synchronization, before timeout");
 
   // Start executing receiveCallback
-  th_ = std::make_shared<boost::thread>(boost::bind(&RTDEControlInterface::receiveCallback, this));
+  th_.start(boost::bind(&RTDEControlInterface::receiveCallback, this, boost::placeholders::_1));
 
   // Wait until the first robot state has been received
   while (!robot_state_->getFirstStateReceived())
@@ -179,32 +196,36 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   // Clear command register
   sendClearCommand();
 
-  if (upload_script_)
+  if (versions_.major < 10)
   {
-    if (!isProgramRunning())
+    // We only upload the control script through the script client on PolyScope5.
+    if (upload_script_)
     {
-      // Send script to the UR Controller
-      if (script_client_->sendScript())
-        waitForProgramRunning();
+      if (!isProgramRunning())
+      {
+        // Send script to the UR Controller
+        if (script_client_->sendScript())
+          waitForProgramRunning();
+        else
+          std::cerr << "Failed to send rtde control script to the controller";
+      }
       else
-        std::cerr << "Failed to send rtde control script to the controller";
-    }
-    else
-    {
-      if (verbose_)
-        std::cout << "A script was running on the controller, killing it!" << std::endl;
-      // Stop the running script first
-      stopScript();
-      db_client_->stop();
+      {
+        if (verbose_)
+          std::cout << "A script was running on the controller, killing it!" << std::endl;
+        // Stop the running script first
+        stopScript();
+        db_client_->stop();
 
-      // Wait until terminated
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // Wait until terminated
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
-      // Send script to the UR Controller
-      if (script_client_->sendScript())
-        waitForProgramRunning();
-      else
-        std::cerr << "Failed to send rtde control script to the controller";
+        // Send script to the UR Controller
+        if (script_client_->sendScript())
+          waitForProgramRunning();
+        else
+          std::cerr << "Failed to send rtde control script to the controller";
+      }
     }
   }
 
@@ -252,7 +273,7 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   }
 #endif
 
-  // When the user wants to a custom script / program on the controller interacting with ur_rtde.
+  // When the user wants to use a custom script / program on the controller interacting with ur_rtde.
   if (!upload_script_ && !use_external_control_ur_cap_)
   {
     if (!no_wait_)
@@ -333,9 +354,7 @@ void RTDEControlInterface::waitForProgramRunning()
 void RTDEControlInterface::disconnect()
 {
   // Stop the receive callback function
-  stop_thread_ = true;
-  th_->interrupt();
-  th_->join();
+  th_.stop();
 
   if (rtde_ != nullptr)
   {
@@ -365,6 +384,22 @@ void RTDEControlInterface::disconnect()
 bool RTDEControlInterface::isConnected()
 {
   return rtde_->isConnected();
+}
+
+bool RTDEControlInterface::waitForNextState()
+{
+  double start_timestamp = 0.0;
+  double current_timestamp = 0.0;
+  robot_state_->getStateData("timestamp", start_timestamp);
+  if (current_timestamp < (start_timestamp + delta_time_))
+  {
+    while (current_timestamp <= (start_timestamp) + delta_time_)
+    {
+      robot_state_->getStateData("timestamp", current_timestamp);
+      std::this_thread::sleep_for(std::chrono::microseconds(50));
+    }
+  }
+  return true;
 }
 
 bool RTDEControlInterface::reconnect()
@@ -432,8 +467,7 @@ bool RTDEControlInterface::reconnect()
     throw std::logic_error("Failed to start RTDE data synchronization, before timeout");
 
   // Start executing receiveCallback
-  stop_thread_ = false;
-  th_ = std::make_shared<boost::thread>(boost::bind(&RTDEControlInterface::receiveCallback, this));
+  th_.start(boost::bind(&RTDEControlInterface::receiveCallback, this, boost::placeholders::_1));
 
   // Wait until the first robot state has been received
   while (!robot_state_->getFirstStateReceived())
@@ -554,41 +588,63 @@ bool RTDEControlInterface::reconnect()
 bool RTDEControlInterface::setupRecipes(const double &frequency)
 {
   // Setup output
-  state_names_ = {"robot_status_bits", "safety_status_bits", "runtime_state"};
+  state_names_ = {"timestamp", "robot_status_bits", "safety_status_bits", "runtime_state"};
   auto controller_version = rtde_->getControllerVersion();
   uint32_t major_version = std::get<MAJOR_VERSION>(controller_version);
   uint32_t minor_version = std::get<MINOR_VERSION>(controller_version);
 
-  if (use_upper_range_registers_)
+  if ((major_version == 10 && minor_version >= 9) || (major_version == 5 && minor_version >= 23))
   {
-    if ((major_version == 3 && minor_version >= 9) || (major_version == 5 && minor_version >= 3))
+    // For PolyScopeX or PolyScope 5.23 or above - add registers for use with direct torque control
+    if (use_upper_range_registers_)
     {
-      for (int i = 0; i <= 2; i++)
-        state_names_.emplace_back(outIntReg(i));
-      for (int i = 0; i <= 5; i++)
-        state_names_.emplace_back(outDoubleReg(i));
+      if (verbose_)
+        std::cerr
+            << "Warning! in order to use the functions getMassMatrix(), getJacobian(), getJacobianTimeDerivative() and "
+               "getCoriolisAndCentrifugalTorques, both the upper and lower ranges of RTDE registers are necessary!"
+            << std::endl;
     }
-    else
-    {
-      std::cerr << "Warning! The upper range of the integer output registers are only available on PolyScope versions "
-                   ">3.9 or >5.3"
-                << std::endl;
-    }
+    register_offset_ = 0;
+    for (int i = 0; i <= 2; i++)
+      state_names_.emplace_back(outIntReg(i));
+    for (size_t i = 0; i < 24; i++)
+      state_names_.emplace_back(outDoubleReg(i));
+    for (size_t i = 36; i < 48; i++)
+      state_names_.emplace_back(outDoubleReg(i));
   }
   else
   {
-    if (major_version >= 3 && minor_version >= 4)
+    if (use_upper_range_registers_)
     {
-      for (int i = 0; i <= 2; i++)
-        state_names_.emplace_back(outIntReg(i));
-      for (int i = 0; i <= 5; i++)
-        state_names_.emplace_back(outDoubleReg(i));
+      if ((major_version == 3 && minor_version >= 9) || (major_version == 5 && minor_version >= 3))
+      {
+        for (int i = 0; i <= 2; i++)
+          state_names_.emplace_back(outIntReg(i));
+        for (int i = 0; i <= 5; i++)
+          state_names_.emplace_back(outDoubleReg(i));
+      }
+      else
+      {
+        std::cerr << "Warning! The upper range of the integer output registers are only available on PolyScope versions "
+                     ">3.9 or >5.3"
+                  << std::endl;
+      }
     }
     else
     {
-      std::cerr
-          << "Warning! The lower range of the double output registers are only available on PolyScope versions >3.4"
-          << std::endl;
+      if (major_version >= 3 && minor_version >= 4)
+      {
+        for (int i = 0; i <= 2; i++)
+          state_names_.emplace_back(outIntReg(i));
+        for (int i = 0; i <= 5; i++)
+          state_names_.emplace_back(outDoubleReg(i));
+      }
+      else
+      {
+        std::cerr
+            << "Warning! The lower range of the double output registers are only available on PolyScope versions >3.4"
+            << std::endl;
+      }
     }
   }
 
@@ -702,11 +758,27 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
 
   // Recipe 20
   std::vector<std::string> set_target_payload_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
-                                           inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
-                                           inDoubleReg(7), inDoubleReg(8), inDoubleReg(9)};
+                                                       inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
+                                                       inDoubleReg(7), inDoubleReg(8), inDoubleReg(9)};
+
   rtde_->sendInputSetup(set_target_payload_input);
 
-  // Recipe 21 - external_force_torque should be last because its optional depending on flags
+  // Recipe 21
+  std::vector<std::string> torque_cmd_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
+                                               inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inIntReg(1)};
+
+  rtde_->sendInputSetup(torque_cmd_input);
+
+  // Recipe 22
+  std::vector<std::string> get_jacobian_time_derivative = {
+      inIntReg(0),     inDoubleReg(0),  inDoubleReg(1),  inDoubleReg(2),  inDoubleReg(3),
+      inDoubleReg(4),  inDoubleReg(5),  inDoubleReg(6),  inDoubleReg(7),  inDoubleReg(8),
+      inDoubleReg(9),  inDoubleReg(10), inDoubleReg(11), inDoubleReg(12), inDoubleReg(13),
+      inDoubleReg(14), inDoubleReg(15), inDoubleReg(16), inDoubleReg(17)};
+
+  rtde_->sendInputSetup(get_jacobian_time_derivative);
+
+  // Recipe 23 - external_force_torque should be last because its optional depending on flags
   if (!no_ext_ft_)
   {
     std::vector<std::string> external_ft_input = {inIntReg(0), "external_force_torque"};
@@ -716,7 +788,7 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
   return true;
 }
 
-void RTDEControlInterface::receiveCallback()
+void RTDEControlInterface::receiveCallback(std::atomic<bool> *stop_thread)
 {
   bool should_reconnect = false;
   // If someone calls disconnect() stop_thread_ is set to false, so we only
@@ -725,7 +797,7 @@ void RTDEControlInterface::receiveCallback()
   // connection is closed. Therefore we also need to check, if rtde_ is still
   // connected. only if these two requirements are met, it is safe to access
   // the rtde_ functions.
-  while (!stop_thread_ && rtde_->isConnected())
+  while (!*stop_thread && rtde_->isConnected())
   {
     // Receive and update the robot state
     try
@@ -801,7 +873,7 @@ void RTDEControlInterface::receiveCallback()
       catch (std::exception &e)
       {
         std::cerr << "RTDEControlInterface Exception: " << e.what() << std::endl;
-        stop_thread_ = true;
+        th_.signalStop();
         return;
         // is it save to throw exceptions in an ASIO async handler? If this line
         // is not disables, it will crash the application
@@ -2127,6 +2199,255 @@ bool RTDEControlInterface::setTargetPayload(double mass, const std::vector<doubl
   return sendCommand(robot_cmd);
 }
 
+bool RTDEControlInterface::directTorque(const std::vector<double> &torque, bool friction_comp)
+{
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::DIRECT_TORQUE;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_21;
+  if (friction_comp)
+    robot_cmd.friction_comp_ = 1;
+  else
+    robot_cmd.friction_comp_ = 0;
+  robot_cmd.val_ = torque;
+  return sendCommand(robot_cmd);
+}
+
+std::vector<double> RTDEControlInterface::getMassMatrix(const std::vector<double> &q, bool include_rotors_inertia)
+{
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::GET_MASS_MATRIX;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_21;
+  if (include_rotors_inertia)
+    robot_cmd.include_rotors_inertia_ = 1;
+  else
+    robot_cmd.include_rotors_inertia_ = 0;
+  if (!q.empty())
+    robot_cmd.val_ = q;
+  else
+    robot_cmd.val_ = {0, 0, 0, 0, 0, 0};
+
+  if (sendCommand(robot_cmd))
+  {
+    if (robot_state_ != nullptr)
+    {
+      // Wait for the next state to be received.
+      waitForNextState();
+      std::vector<double> mass_matrix;
+      // override the register offset, since we need both upper and lower rtde register ranges.
+      int orig_register_offset_ = register_offset_;
+      register_offset_ = 0;
+      // get first 24 registers from lower range.
+      for (size_t i = 0; i < 24; i++)
+        mass_matrix.push_back(getOutputDoubleReg(i));
+      // get the last 12 registers the upper range.
+      for (size_t i = 36; i < 48; i++)
+        mass_matrix.push_back(getOutputDoubleReg(i));
+      register_offset_ = orig_register_offset_;
+      return mass_matrix;
+    }
+    else
+    {
+      throw std::logic_error("Please initialize the RobotState, before using it!");
+    }
+  }
+  else
+  {
+    throw std::runtime_error("getMassMatrix() function did not succeed!");
+  }
+}
+
+std::vector<double> RTDEControlInterface::getCoriolisAndCentrifugalTorques(const std::vector<double> &q,
+                                                                           const std::vector<double> &qd)
+{
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::GET_CORIOLIS_AND_CENTRIFUGAL_TORQUES;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_12;
+  if (!q.empty())
+    robot_cmd.val_ = q;
+  else
+    robot_cmd.val_ = {0, 0, 0, 0, 0, 0};
+  if (!qd.empty())
+  {
+    for (const auto &val : qd)
+      robot_cmd.val_.push_back(val);
+  }
+  else
+  {
+    for (size_t i = 0; i < 6; i++)
+      robot_cmd.val_.push_back(0);
+  }
+  if (sendCommand(robot_cmd))
+  {
+    if (robot_state_ != nullptr)
+    {
+      // Wait for the next state to be received.
+      waitForNextState();
+      std::vector<double> coriolis_and_centrifugal_torques;
+      // override the register offset, since we need both upper and lower rtde register ranges.
+      int orig_register_offset_ = register_offset_;
+      register_offset_ = 0;
+      // get first 24 registers from lower range.
+      for (size_t i = 0; i < 24; i++)
+        coriolis_and_centrifugal_torques.push_back(getOutputDoubleReg(i));
+      // get the last 12 registers the upper range.
+      for (size_t i = 36; i < 48; i++)
+        coriolis_and_centrifugal_torques.push_back(getOutputDoubleReg(i));
+      register_offset_ = orig_register_offset_;
+      return coriolis_and_centrifugal_torques;
+    }
+    else
+    {
+      throw std::logic_error("Please initialize the RobotState, before using it!");
+    }
+  }
+  else
+  {
+    throw std::runtime_error("getCoriolisAndCentrifugalTorques() function did not succeed!");
+  }
+}
+
+std::vector<double> RTDEControlInterface::getTargetJointAccelerations()
+{
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::GET_TARGET_JOINT_ACCELERATIONS;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_4;
+  if (sendCommand(robot_cmd))
+  {
+    if (robot_state_ != nullptr)
+    {
+      std::vector<double> target_joint_accelerations = {getOutputDoubleReg(0), getOutputDoubleReg(1),
+                                                        getOutputDoubleReg(2), getOutputDoubleReg(3),
+                                                        getOutputDoubleReg(4), getOutputDoubleReg(5)};
+      return target_joint_accelerations;
+    }
+    else
+    {
+      throw std::logic_error("Please initialize the RobotState, before using it!");
+    }
+  }
+  else
+  {
+    throw std::runtime_error("getTargetJointAccelerations() function did not succeed!");
+  }
+}
+
+std::vector<double> RTDEControlInterface::getJacobian(const std::vector<double> &pos, const std::vector<double> &tcp)
+{
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::GET_JACOBIAN;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_12;
+
+  if (!pos.empty())
+    robot_cmd.val_ = pos;
+  else
+    robot_cmd.val_ = {0, 0, 0, 0, 0, 0};
+
+  if (!tcp.empty())
+  {
+    for (const auto &val : tcp)
+      robot_cmd.val_.push_back(val);
+  }
+  else
+  {
+    for (size_t i = 0; i < 6; i++)
+      robot_cmd.val_.push_back(0);
+  }
+
+  if (sendCommand(robot_cmd))
+  {
+    if (robot_state_ != nullptr)
+    {
+      // Wait for the next state to be received.
+      waitForNextState();
+      std::vector<double> jacobian;
+      // override the register offset, since we need both upper and lower rtde register ranges.
+      int orig_register_offset_ = register_offset_;
+      register_offset_ = 0;
+      // get first 24 registers from lower range.
+      for (size_t i = 0; i < 24; i++)
+        jacobian.push_back(getOutputDoubleReg(i));
+      // get the last 12 registers the upper range.
+      for (size_t i = 36; i < 48; i++)
+        jacobian.push_back(getOutputDoubleReg(i));
+      register_offset_ = orig_register_offset_;
+      return jacobian;
+    }
+    else
+    {
+      throw std::logic_error("Please initialize the RobotState, before using it!");
+    }
+  }
+  else
+  {
+    throw std::runtime_error("getJacobian() function did not succeed!");
+  }
+}
+
+std::vector<double> RTDEControlInterface::getJacobianTimeDerivative(const std::vector<double> &pos,
+                                                                    const std::vector<double> &vel,
+                                                                    const std::vector<double> &tcp)
+{
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::GET_JACOBIAN_TIME_DERIVATIVE;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_22;
+
+  if (!pos.empty())
+    robot_cmd.val_ = pos;
+  else
+    robot_cmd.val_ = {0, 0, 0, 0, 0, 0};
+
+  if (!vel.empty())
+  {
+    for (const auto &val : vel)
+      robot_cmd.val_.push_back(val);
+  }
+  else
+  {
+    for (size_t i = 0; i < 6; i++)
+      robot_cmd.val_.push_back(0);
+  }
+
+  if (!tcp.empty())
+  {
+    for (const auto &val : tcp)
+      robot_cmd.val_.push_back(val);
+  }
+  else
+  {
+    for (size_t i = 0; i < 6; i++)
+      robot_cmd.val_.push_back(0);
+  }
+
+  if (sendCommand(robot_cmd))
+  {
+    if (robot_state_ != nullptr)
+    {
+      // Wait for the next state to be received.
+      waitForNextState();
+      std::vector<double> jacobian_dot;
+      // override the register offset, since we need both upper and lower rtde register ranges.
+      int orig_register_offset_ = register_offset_;
+      register_offset_ = 0;
+      // get first 24 registers from lower range.
+      for (size_t i = 0; i < 24; i++)
+        jacobian_dot.push_back(getOutputDoubleReg(i));
+      // get the last 12 registers the upper range.
+      for (size_t i = 36; i < 48; i++)
+        jacobian_dot.push_back(getOutputDoubleReg(i));
+      register_offset_ = orig_register_offset_;
+      return jacobian_dot;
+    }
+    else
+    {
+      throw std::logic_error("Please initialize the RobotState, before using it!");
+    }
+  }
+  else
+  {
+    throw std::runtime_error("getJacobianTimeDerivative() function did not succeed!");
+  }
+}
+
 void RTDEControlInterface::unlockProtectiveStop()
 {
   db_client_->unlockProtectiveStop();
@@ -2218,7 +2539,13 @@ bool RTDEControlInterface::sendCommand(const RTDE::RobotCommand &cmd)
           cmd.type_ == RTDE::RobotCommand::Type::WATCHDOG || cmd.type_ == RTDE::RobotCommand::Type::GET_JOINT_TORQUES ||
           cmd.type_ == RTDE::RobotCommand::Type::TOOL_CONTACT || cmd.type_ == RTDE::RobotCommand::Type::GET_STEPTIME ||
           cmd.type_ == RTDE::RobotCommand::Type::GET_ACTUAL_JOINT_POSITIONS_HISTORY ||
-          cmd.type_ == RTDE::RobotCommand::Type::SET_EXTERNAL_FORCE_TORQUE)
+          cmd.type_ == RTDE::RobotCommand::Type::SET_EXTERNAL_FORCE_TORQUE ||
+          cmd.type_ == RTDE::RobotCommand::Type::DIRECT_TORQUE ||
+          cmd.type_ == RTDE::RobotCommand::Type::GET_MASS_MATRIX ||
+          cmd.type_ == RTDE::RobotCommand::Type::GET_CORIOLIS_AND_CENTRIFUGAL_TORQUES ||
+          cmd.type_ == RTDE::RobotCommand::Type::GET_TARGET_JOINT_ACCELERATIONS ||
+          cmd.type_ == RTDE::RobotCommand::Type::GET_JACOBIAN ||
+          cmd.type_ == RTDE::RobotCommand::Type::GET_JACOBIAN_TIME_DERIVATIVE)
       {
         // Send command to the controller
         rtde_->send(cmd);
