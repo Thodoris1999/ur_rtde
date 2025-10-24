@@ -267,8 +267,6 @@ PYBIND11_MODULE(rtde_receive, m)
            py::arg("use_upper_range_registers") = false,
            py::arg("rt_priority") = 0)
       .def("disconnect", &RTDEReceiveInterface::disconnect, py::call_guard<py::gil_scoped_release>())
-      .def("reconnect", &RTDEReceiveInterface::reconnect, DOC(ur_rtde, RTDEReceiveInterface, reconnect),
-           py::call_guard<py::gil_scoped_release>())
       .def("startFileRecording", &RTDEReceiveInterface::startFileRecording, py::arg("filename"),
            py::arg("variables") = std::vector<std::string>(), py::call_guard<py::gil_scoped_release>())
       .def("stopFileRecording", &RTDEReceiveInterface::stopFileRecording, py::call_guard<py::gil_scoped_release>())
@@ -388,8 +386,6 @@ PYBIND11_MODULE(rtde_io, m)
   py::class_<RTDEIOInterface>(m, "RTDEIOInterface")
       .def(py::init<std::string, bool, bool>(), py::arg("hostname"), py::arg("verbose") = false,
            py::arg("use_upper_range_registers") = false)
-      .def("reconnect", &RTDEIOInterface::reconnect, DOC(ur_rtde, RTDEIOInterface, reconnect),
-           py::call_guard<py::gil_scoped_release>())
       .def("disconnect", &RTDEIOInterface::disconnect, py::call_guard<py::gil_scoped_release>())
       .def("setStandardDigitalOut", &RTDEIOInterface::setStandardDigitalOut,
            DOC(ur_rtde, RTDEIOInterface, setStandardDigitalOut), py::call_guard<py::gil_scoped_release>())

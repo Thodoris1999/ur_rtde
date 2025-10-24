@@ -589,7 +589,6 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
 
 void RTDEControlInterface::receiveCallback(std::atomic<bool> *stop_thread)
 {
-  bool should_reconnect = false;
   // If someone calls disconnect() stop_thread_ is set to false, so we only
   // execute the while loop as long as stop_thread_ is true. But this check is
   // not sufficient because in case of a network connection loss, the rtde_
@@ -644,40 +643,8 @@ void RTDEControlInterface::receiveCallback(std::atomic<bool> *stop_thread)
     {
       std::cerr << "RTDEControlInterface: Could not receive data from robot..." << std::endl;
       std::cerr << "RTDEControlInterface Exception: " << e.what() << std::endl;
-      should_reconnect = true;
-    }
-
-    if (should_reconnect)
-    {
-      try
-      {
-        if (rtde_ != nullptr)
-        {
-          std::cout << "Reconnecting..." << std::endl;
-          if (rtde_->isConnected())
-            rtde_->disconnect();
-
-          if (!rtde_->isConnected())
-          {
-            std::cerr << "RTDEControlInterface: Robot is disconnected, reconnecting..." << std::endl;
-            reconnect();
-          }
-
-          if (rtde_->isConnected())
-            std::cout << "RTDEControlInterface: Successfully reconnected!" << std::endl;
-          else
-            throw std::runtime_error("Could not recover from losing connection to robot!");
-        }
-      }
-      catch (std::exception &e)
-      {
-        std::cerr << "RTDEControlInterface Exception: " << e.what() << std::endl;
-        th_.signalStop();
-        return;
-        // is it save to throw exceptions in an ASIO async handler? If this line
-        // is not disables, it will crash the application
-        // throw std::runtime_error("RTDEControlInterface: Could not reconnect to robot...");
-      }
+      th_.signalStop();
+      return;
     }
   }
 }
@@ -2448,14 +2415,10 @@ bool RTDEControlInterface::sendCommand(const RTDE::RobotCommand &cmd)
       if (rtde_->isConnected())
         rtde_->disconnect();
     }
+    th_.signalStop();
+    return false;
   }
 
-  if (!rtde_->isConnected())
-  {
-    std::cerr << "RTDEControlInterface: Robot is disconnected, reconnecting..." << std::endl;
-    reconnect();
-    return sendCommand(cmd);
-  }
   sendClearCommand();
   return false;
 }

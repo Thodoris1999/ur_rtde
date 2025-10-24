@@ -72,20 +72,6 @@ void RTDEIOInterface::disconnect()
   }
 }
 
-bool RTDEIOInterface::reconnect()
-{
-  rtde_->connect();
-  rtde_->negotiateProtocolVersion();
-
-  // Setup recipes
-  setupRecipes();
-
-  // Wait for connection to be fully established before returning
-  std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-  return true;
-}
-
 bool RTDEIOInterface::setupRecipes()
 {
   // Recipe 1
@@ -394,13 +380,7 @@ bool RTDEIOInterface::sendCommand(const RTDE::RobotCommand &cmd)
       if (rtde_->isConnected())
         rtde_->disconnect();
     }
-  }
-
-  if (!rtde_->isConnected())
-  {
-    std::cout << "RTDEIOInterface: Robot is disconnected, reconnecting..." << std::endl;
-    reconnect();
-    return sendCommand(cmd);
+    return false;
   }
   return false;
 }

@@ -279,47 +279,6 @@ void RTDEReceiveInterface::receiveCallback(std::atomic<bool> *stop_thread)
   }
 }
 
-bool RTDEReceiveInterface::reconnect()
-{
-  if (rtde_ != nullptr)
-  {
-    no_bytes_avail_cnt_ = 0;
-    rtde_->connect();
-    rtde_->negotiateProtocolVersion();
-    auto controller_version = rtde_->getControllerVersion();
-    uint32_t major_version = std::get<MAJOR_VERSION>(controller_version);
-
-    frequency_ = 125;
-    // If e-Series Robot set frequency to 500Hz
-    if (major_version > CB3_MAJOR_VERSION)
-      frequency_ = 500;
-
-    // Set delta time to be used by recordCallback
-    delta_time_ = 1 / frequency_;
-
-    // Setup recipes
-    setupRecipes(frequency_);
-
-    // Init Robot state
-    robot_state_ = std::make_shared<RobotState>(variables_);
-
-    // Start RTDE data synchronization
-    rtde_->sendStart();
-
-    // Start executing receiveCallback
-    th_.start(boost::bind(&RTDEReceiveInterface::receiveCallback, this, boost::placeholders::_1));
-
-    // Wait until the first robot state has been received
-    while (!robot_state_->getFirstStateReceived())
-    {
-      // Wait for first state to be fully received
-      std::this_thread::sleep_for(std::chrono::microseconds(100));
-    }
-  }
-
-  return RTDEReceiveInterface::isConnected();
-}
-
 std::chrono::steady_clock::time_point RTDEReceiveInterface::initPeriod()
 {
   return std::chrono::steady_clock::now();

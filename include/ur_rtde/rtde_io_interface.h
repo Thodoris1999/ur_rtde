@@ -35,11 +35,6 @@ class RTDEIOInterface
   RTDE_EXPORT void disconnect();
 
   /**
-    * @brief Can be used to reconnect to the robot after a lost connection.
-    */
-  RTDE_EXPORT bool reconnect();
-
-  /**
     * @brief Set standard digital output signal level
     * @param output_id The number (id) of the output, integer: [0:7]
     * @param signal_level The signal level. (boolean)
