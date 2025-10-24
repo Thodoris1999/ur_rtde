@@ -531,6 +531,24 @@ class RTDEUtility
 #endif
   }
 
+  static void verifyValueIsWithin(const double &value, const double &min, const double &max)
+  {
+    if (std::isnan(min) || std::isnan(max))
+    {
+      throw std::invalid_argument("Make sure both min and max are not NaN's");
+    }
+    else if (std::isnan(value))
+    {
+      throw std::invalid_argument("The value is considered NaN");
+    }
+    else if (!(std::isgreaterequal(value, min) && std::islessequal(value, max)))
+    {
+      std::ostringstream oss;
+      oss << "The value is not within [" << min << ";" << max << "]";
+      throw std::range_error(oss.str());
+    }
+  }
+
 };
 
 }  // namespace ur_rtde

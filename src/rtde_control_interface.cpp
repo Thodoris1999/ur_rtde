@@ -19,24 +19,6 @@ namespace ur_rtde
 {
 static const std::string move_path_inject_id = "# inject move path\n";
 
-static void verifyValueIsWithin(const double &value, const double &min, const double &max)
-{
-  if (std::isnan(min) || std::isnan(max))
-  {
-    throw std::invalid_argument("Make sure both min and max are not NaN's");
-  }
-  else if (std::isnan(value))
-  {
-    throw std::invalid_argument("The value is considered NaN");
-  }
-  else if (!(std::isgreaterequal(value, min) && std::islessequal(value, max)))
-  {
-    std::ostringstream oss;
-    oss << "The value is not within [" << min << ";" << max << "]";
-    throw std::range_error(oss.str());
-  }
-}
-
 RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequency, uint16_t flags, int ur_cap_port,
                                            int rt_priority)
     : hostname_(std::move(hostname)),
@@ -399,189 +381,6 @@ bool RTDEControlInterface::waitForNextState()
       std::this_thread::sleep_for(std::chrono::microseconds(50));
     }
   }
-  return true;
-}
-
-bool RTDEControlInterface::reconnect()
-{
-  db_client_->connect();
-  PolyScopeVersion polyscope_version(db_client_->polyscopeVersion());
-  if (polyscope_version.major == 5 && polyscope_version.minor > 5)
-  {
-    serial_number_ = db_client_->getSerialNumber();
-  }
-  script_client_->connect();
-  no_bytes_avail_cnt_ = 0;
-  rtde_->connect();
-  rtde_->negotiateProtocolVersion();
-  versions_ = rtde_->getControllerVersion();
-
-  frequency_ = 125;
-  // If e-Series Robot set frequency to 500Hz
-  if (versions_.major > CB3_MAJOR_VERSION)
-    frequency_ = 500;
-
-  // Set delta time to be used by receiveCallback
-  delta_time_ = 1 / frequency_;
-
-  // If user want to use upper range of RTDE registers, add the register offset in control script
-  if (use_upper_range_registers_)
-  {
-    script_client_->setScriptInjection("# float register offset\n", "24");
-    script_client_->setScriptInjection("# int register offset\n", "24");
-    register_offset_ = 24;
-  }
-  else
-  {
-    script_client_->setScriptInjection("# float register offset\n", "0");
-    script_client_->setScriptInjection("# int register offset\n", "0");
-    register_offset_ = 0;
-  }
-
-  // Setup default recipes
-  setupRecipes(frequency_);
-
-  // Init Robot state
-  robot_state_ = std::make_shared<RobotState>(state_names_);
-
-  // Wait until RTDE data synchronization has started.
-  if (verbose_)
-    std::cout << "Waiting for RTDE data synchronization to start..." << std::endl;
-  std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
-
-  // Start RTDE data synchronization
-  rtde_->sendStart();
-
-  while (!rtde_->isStarted())
-  {
-    // Wait until RTDE data synchronization has started or timeout
-    std::chrono::high_resolution_clock::time_point current_time = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::seconds>(current_time - start_time).count();
-    if (duration > RTDE_START_SYNCHRONIZATION_TIMEOUT)
-    {
-      break;
-    }
-  }
-
-  if (!rtde_->isStarted())
-    throw std::logic_error("Failed to start RTDE data synchronization, before timeout");
-
-  // Start executing receiveCallback
-  th_.start(boost::bind(&RTDEControlInterface::receiveCallback, this, boost::placeholders::_1));
-
-  // Wait until the first robot state has been received
-  while (!robot_state_->getFirstStateReceived())
-  {
-    std::this_thread::sleep_for(std::chrono::microseconds(100));
-  }
-
-  // Clear command register
-  sendClearCommand();
-
-  if (upload_script_)
-  {
-    if (!isProgramRunning())
-    {
-      // Send script to the UR Controller
-      if (script_client_->sendScript())
-        waitForProgramRunning();
-      else
-        std::cerr << "Failed to send rtde control script to the controller";
-    }
-    else
-    {
-      if (verbose_)
-        std::cout << "A script was running on the controller, killing it!" << std::endl;
-      // Stop the running script first
-      stopScript();
-      db_client_->stop();
-
-      // Wait until terminated
-      std::this_thread::sleep_for(std::chrono::milliseconds(100));
-
-      // Send script to the UR Controller
-      if (script_client_->sendScript())
-        waitForProgramRunning();
-      else
-        std::cerr << "Failed to send rtde control script to the controller";
-    }
-  }
-
-#if !defined(_WIN32) && !defined(__APPLE__)
-  // When the user wants to use ur_rtde with the ExternalControl UR Cap
-  if (!upload_script_ && use_external_control_ur_cap_)
-  {
-    // Create a connection to the ExternalControl UR cap for sending scripts to the cap
-    urcl_script_sender_.reset(new urcl::control::ScriptSender(ur_cap_port_, script_client_->getScript()));
-
-    if (!no_wait_)
-    {
-      if (!isProgramRunning())
-      {
-        start_time = std::chrono::high_resolution_clock::now();
-        std::cout << "Waiting for RTDE control program to be running on the controller" << std::endl;
-        while (!isProgramRunning())
-        {
-          std::chrono::high_resolution_clock::time_point current_time = std::chrono::high_resolution_clock::now();
-          auto duration = std::chrono::duration_cast<std::chrono::seconds>(current_time - start_time).count();
-          if (duration > WAIT_FOR_PROGRAM_RUNNING_TIMEOUT)
-          {
-            break;
-          }
-          // Wait for program to be running
-          std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-
-        if (!isProgramRunning())
-        {
-          disconnect();
-          throw std::logic_error("RTDE control program is not running on controller, before timeout of " +
-                                 std::to_string(WAIT_FOR_PROGRAM_RUNNING_TIMEOUT) + " seconds");
-        }
-      }
-    }
-  }
-#else
-  ur_cap_port_ = 50002;
-  if (!upload_script_ && use_external_control_ur_cap_)
-  {
-    throw std::logic_error(
-        "The use of ExternalControl UR Cap is not supported on Windows and Apple yet. "
-        "Please contact author");
-  }
-#endif
-
-  // When the user wants to a custom script / program on the controller interacting with ur_rtde.
-  if (!upload_script_ && !use_external_control_ur_cap_)
-  {
-    if (!no_wait_)
-    {
-      if (!isProgramRunning())
-      {
-        start_time = std::chrono::high_resolution_clock::now();
-        std::cout << "Waiting for RTDE control program to be running on the controller" << std::endl;
-        while (!isProgramRunning())
-        {
-          std::chrono::high_resolution_clock::time_point current_time = std::chrono::high_resolution_clock::now();
-          auto duration = std::chrono::duration_cast<std::chrono::seconds>(current_time - start_time).count();
-          if (duration > WAIT_FOR_PROGRAM_RUNNING_TIMEOUT)
-          {
-            break;
-          }
-          // Wait for program to be running
-          std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        }
-
-        if (!isProgramRunning())
-        {
-          disconnect();
-          throw std::logic_error("RTDE control program is not running on controller, before timeout of " +
-                                 std::to_string(WAIT_FOR_PROGRAM_RUNNING_TIMEOUT) + " seconds");
-        }
-      }
-    }
-  }
-
   return true;
 }
 
@@ -2690,9 +2489,9 @@ std::string PathEntry::toScriptCode() const
     case MoveJ:
     case MoveL:
     case MoveP:
-      verifyValueIsWithin(param_[6], limits.velocity_min, limits.velocity_max);
-      verifyValueIsWithin(param_[7], limits.acceleration_min, limits.acceleration_max);
-      verifyValueIsWithin(param_[8], UR_BLEND_MIN, UR_BLEND_MAX);
+      RTDEUtility::verifyValueIsWithin(param_[6], limits.velocity_min, limits.velocity_max);
+      RTDEUtility::verifyValueIsWithin(param_[7], limits.acceleration_min, limits.acceleration_max);
+      RTDEUtility::verifyValueIsWithin(param_[8], UR_BLEND_MIN, UR_BLEND_MAX);
       break;
     case MoveC:
       throw std::runtime_error("MoveC in path not supported yet");
