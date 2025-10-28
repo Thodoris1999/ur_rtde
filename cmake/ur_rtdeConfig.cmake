@@ -1,4 +1,5 @@
 # - Config file for the ur_rtde package
+include(CMakeFindDependencyMacro)
 
 # Compute paths
 get_filename_component(URRTDE_CMAKE_DIR "${CMAKE_CURRENT_LIST_FILE}" PATH)
@@ -20,7 +21,7 @@ if(IS_WINDOWS_INSTALLER)
   if(EXISTS "${URRTDE_CMAKE_DIR}/../../../include/ext")
 
     #replace boost path
-    if("${RTDE_BOOST_LIBRARY_DIR}" STREQUAL "" ) 
+    if("${RTDE_BOOST_LIBRARY_DIR}" STREQUAL "" )
       string(REPLACE "${RTDE_BOOST_INCLUDE_DIRS}" "${URRTDE_CMAKE_DIR}/../../../include/ext" I_DIR "${I_DIR}")
       file(GLOB L_LIBS ${URRTDE_CMAKE_DIR}/../../libboost*.lib)
 
@@ -37,7 +38,7 @@ if(IS_WINDOWS_INSTALLER)
       )
     endif()
 
-  #if use external boost
+    #if use external boost
   else()
     set(Boost_USE_STATIC_LIBS ON)
     find_package(Boost REQUIRED COMPONENTS system thread date_time)
@@ -57,7 +58,7 @@ if(IS_WINDOWS_INSTALLER)
     endforeach()
     set(L_LIBS ${tmp})
 
-    
+
     set_target_properties(ur_rtde::rtde PROPERTIES
       INTERFACE_INCLUDE_DIRECTORIES "${I_DIR}"
       INTERFACE_LINK_LIBRARIES  "${L_LIBS}"
@@ -68,7 +69,7 @@ if(IS_WINDOWS_INSTALLER)
       ${Boost_THREAD_LIBRARY}
       ${Boost_DATE_TIME_LIBRARY}
     )
-    
+
     unset(Boost_USE_STATIC_LIBS)
   endif()
 elseif ( "${RTDE_BOOST_LIBRARY_DIR}" STREQUAL "" )
