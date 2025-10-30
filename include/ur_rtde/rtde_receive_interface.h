@@ -3,16 +3,16 @@
 #define RTDE_RECEIVE_INTERFACE_H
 
 #include <ur_rtde/rtde_export.h>
-#include <ur_rtde/robot_state.h>
 #include <ur_rtde/rtde_utility.h>
 #include <ur_rtde/thread_utility.h>
+#include <ur_client_library/rtde/rtde_client.h>
+#include <ur_client_library/rtde/data_package.h>
 
 #include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
-#include <map>
 #include <functional>
 
 #define MAJOR_VERSION 0
@@ -21,6 +21,8 @@
 #define BUILD_VERSION 3
 #define CB3_MAJOR_VERSION 3
 #define RT_PRIORITY_UNDEFINED 0
+
+const std::chrono::milliseconds READ_TIMEOUT{ 100 };
 
 // forward declarations
 namespace boost
@@ -51,7 +53,7 @@ class RTDEReceiveInterface
   * Creates an interface to receive data from a Universal Robot.
   *
   * @param hostname The IP address or hostname of the robot.
-  * @param frequency The frequency at which RTDE data will be exchanged with the robot (-1.0 means use the robot's default frequency,
+  * @param frequency The frequency at which RTDE data will be exchanged with the robot (0.0 means use the robot's default frequency,
   * 500Hz for e-Series and UR-Series, while its 125Hz for the CB-series).
   * @param variables A vector of variable names to be monitored (empty vector means use all default variables).
   * @param verbose Enable verbose output for debugging purposes.
@@ -61,7 +63,7 @@ class RTDEReceiveInterface
   * @note The list of available variables depends on the robot model and software version.
   * Refer to the UR RTDE documentation for a complete list of available variables.
   */
-  RTDE_EXPORT explicit RTDEReceiveInterface(std::string hostname, double frequency = -1.0,
+  RTDE_EXPORT explicit RTDEReceiveInterface(std::string hostname, double frequency = 0.0,
                                             std::vector<std::string> variables = {},
                                             bool verbose = false, bool use_upper_range_registers = false,
                                             int rt_priority = RT_PRIORITY_UNDEFINED);
@@ -157,11 +159,6 @@ class RTDEReceiveInterface
   };
 
   /**
-   * @returns Can be used to disconnect from the robot.
-   */
-  RTDE_EXPORT void disconnect();
-
-  /**
    * @brief Used for waiting the rest of the control period, set implicitly as dt = 1 / frequency. A combination of
    * sleeping and spinning are used to achieve the lowest possible jitter. The function is especially useful for a
    * realtime control loop. NOTE: the function is to be used in combination with the initPeriod().
@@ -185,11 +182,6 @@ class RTDEReceiveInterface
    * @returns Can be used to reconnect to the robot after a lost connection.
    */
   RTDE_EXPORT bool stopFileRecording();
-
-  /**
-   * @returns Connection status for RTDE, useful for checking for lost connection.
-   */
-  RTDE_EXPORT bool isConnected();
 
   /**
    * @returns Time elapsed since the controller was started [s]
@@ -481,12 +473,17 @@ class RTDEReceiveInterface
 
   RTDE_EXPORT void recordCallback(std::atomic<bool> *stop_thread);
 
-  const std::shared_ptr<RobotState>& robot_state() const {
-    return robot_state_;
+  const std::shared_ptr<urcl::rtde_interface::DataPackage>& robot_data() const {
+    return robot_data_;
   }
 
+ protected:
+  template <typename T>
+  void readData(const std::shared_ptr<urcl::rtde_interface::DataPackage>& robot_data, const std::string& var_name,
+                  T& data);
+
  private:
-  bool setupRecipes(const double& frequency);
+  bool setupRecipes();
 
   std::string outDoubleReg(int reg) const
   {
@@ -514,10 +511,11 @@ class RTDEReceiveInterface
   int rt_priority_;
   int register_offset_;
   double delta_time_;
-  std::shared_ptr<RTDE> rtde_;
+  urcl::comm::INotifier notifier_;
+  std::shared_ptr<urcl::rtde_interface::RTDEClient> rtde_;
   ur_rtde::ThreadUtility th_;
   ur_rtde::ThreadUtility record_thrd_;
-  std::shared_ptr<RobotState> robot_state_;
+  std::shared_ptr<urcl::rtde_interface::DataPackage> robot_data_;
   PausingState pausing_state_;
   std::shared_ptr<std::ofstream> file_recording_;
   std::vector<std::string> record_variables_;

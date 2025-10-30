@@ -2,6 +2,9 @@
 #include <ur_rtde/rtde.h>
 #include <ur_rtde/rtde_receive_interface.h>
 #include <ur_rtde/rtde_utility.h>
+#include <ur_client_library/rtde/rtde_client.h>
+#include <ur_client_library/rtde/rtde_package.h>
+#include <ur_client_library/types.h>
 
 #include <bitset>
 #include <chrono>
@@ -9,6 +12,8 @@
 #include <iomanip>
 #include <thread>
 #include <fstream>
+
+using namespace urcl;
 
 namespace ur_rtde
 {
@@ -46,21 +51,14 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
                 << std::endl;
     }
   }
+  // Setup output recipes
+  setupRecipes();
+  // Note that the input recipes are empty for the receive interface.
+  std::vector<std::string> input_recipes = {};
 
-  port_ = 30004;
-  rtde_ = std::make_shared<RTDE>(hostname_, port_, verbose_);
-  rtde_->connect();
-  rtde_->negotiateProtocolVersion();
-  auto controller_version = rtde_->getControllerVersion();
-  uint32_t major_version = std::get<MAJOR_VERSION>(controller_version);
-
-  if (frequency_ < 0) // frequency not specified, set it based on controller version.
-  {
-    frequency_ = 125;
-    // If e-Series Robot set frequency to 500Hz
-    if (major_version > CB3_MAJOR_VERSION)
-      frequency_ = 500;
-  }
+  rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname, notifier_, variables_, input_recipes, frequency_);
+  const unsigned long max_connection_attempts = 10;
+  rtde_->init(max_connection_attempts);
 
   // Set delta time to be used by recordCallback
   delta_time_ = 1 / frequency_;
@@ -74,47 +72,23 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
   else
     register_offset_ = 0;
 
-  // Setup recipes
-  setupRecipes(frequency_);
-
-  // Init Robot state
-  robot_state_ = std::make_shared<RobotState>(variables_);
-
   // Start RTDE data synchronization
-  rtde_->sendStart();
+  rtde_->start();
 
   // Start executing receiveCallback
   th_.start(std::bind(&RTDEReceiveInterface::receiveCallback, this, std::placeholders::_1));
 
   // Wait until the first robot state has been received
-  while (isConnected() && !robot_state_->getFirstStateReceived())
-  {
-    // Wait for first state to be fully received
-    std::this_thread::sleep_for(std::chrono::microseconds(100));
-  }
+  std::this_thread::sleep_for(std::chrono::microseconds(100));
 }
 
 RTDEReceiveInterface::~RTDEReceiveInterface()
 {
-  disconnect();
-}
-
-void RTDEReceiveInterface::disconnect()
-{
   // Stop the receive callback function
   th_.stop();
-
-  if (rtde_ != nullptr)
-  {
-    if (rtde_->isConnected())
-      rtde_->disconnect();
-  }
-
-  // Wait until everything has disconnected
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
 }
 
-bool RTDEReceiveInterface::setupRecipes(const double& frequency)
+bool RTDEReceiveInterface::setupRecipes()
 {
   if (variables_.empty())
   {
@@ -128,6 +102,7 @@ bool RTDEReceiveInterface::setupRecipes(const double& frequency)
                   "actual_q",
                   "actual_qd",
                   "actual_current",
+                  "actual_current_as_torque",
                   "joint_control_output",
                   "actual_TCP_pose",
                   "actual_TCP_speed",
@@ -155,69 +130,30 @@ bool RTDEReceiveInterface::setupRecipes(const double& frequency)
                   "standard_analog_output0",
                   "standard_analog_output1",
                   "robot_status_bits",
-                  "safety_status_bits"};
-
-    auto controller_version = rtde_->getControllerVersion();
-    uint32_t major_version = std::get<MAJOR_VERSION>(controller_version);
-    uint32_t minor_version = std::get<MINOR_VERSION>(controller_version);
-    uint32_t bugfix_version = std::get<BUGFIX_VERSION>(controller_version);
-
-    // Some RTDE variables depends on a minimum PolyScope version, check is performed here
-    if (major_version == 5 && minor_version >= 23)
-      variables_.emplace_back("actual_current_as_torque");
-
-    if (major_version == 5 && minor_version >= 9)
-      variables_.emplace_back("ft_raw_wrench");
-
-    if ((major_version == 3 && minor_version >= 11) ||
-        (major_version == 5 && minor_version >= 5 && bugfix_version >= 1) ||
-        (major_version == 5 && minor_version >= 6))
-    {
-      variables_.emplace_back("payload");
-      variables_.emplace_back("payload_cog");
-    }
-
-    if ((major_version == 3 && minor_version >= 15) || (major_version == 5 && minor_version >= 11))
-      variables_.emplace_back("payload_inertia");
+                  "safety_status_bits",
+                  "ft_raw_wrench",
+                  "payload",
+                  "payload_cog",
+                  "payload_inertia"
+    };
 
     if (use_upper_range_registers_)
     {
-      if ((major_version == 3 && minor_version >= 9) || (major_version == 5 && minor_version >= 3))
-      {
-        variables_.emplace_back(outIntReg(2));
-        for (int i = 12; i <= 19; i++)
-          variables_.emplace_back(outIntReg(i));
-        for (int i = 12; i <= 19; i++)
-          variables_.emplace_back(outDoubleReg(i));
-      }
-      else
-      {
-        std::cerr << "Warning! The upper range of the double output registers are only available on PolyScope versions "
-                     ">3.9 or >5.3"
-                  << std::endl;
-      }
+      variables_.emplace_back(outIntReg(2));
+      for (int i = 12; i <= 19; i++)
+        variables_.emplace_back(outIntReg(i));
+      for (int i = 12; i <= 19; i++)
+        variables_.emplace_back(outDoubleReg(i));
     }
     else
     {
-      if (major_version >= 3 && minor_version >= 4)
-      {
-        variables_.emplace_back(outIntReg(2));
-        for (int i = 12; i <= 19; i++)
-          variables_.emplace_back(outIntReg(i));
-        for (int i = 12; i <= 19; i++)
-          variables_.emplace_back(outDoubleReg(i));
-      }
-      else
-      {
-        std::cerr
-            << "Warning! The lower range of the double output registers are only available on PolyScope versions >3.4"
-            << std::endl;
-      }
+      variables_.emplace_back(outIntReg(2));
+      for (int i = 12; i <= 19; i++)
+        variables_.emplace_back(outIntReg(i));
+      for (int i = 12; i <= 19; i++)
+        variables_.emplace_back(outDoubleReg(i));
     }
   }
-
-  // Setup output
-  rtde_->sendOutputSetup(variables_, frequency);
   return true;
 }
 
@@ -225,56 +161,35 @@ void RTDEReceiveInterface::receiveCallback(std::atomic<bool> *stop_thread)
 {
   while (!*stop_thread)
   {
-    // Receive and update the robot state
-    try
-    {
-      if (rtde_->isDataAvailable())
-      {
-        no_bytes_avail_cnt_ = 0;
-        boost::system::error_code ec = rtde_->receiveData(robot_state_);
-        if(ec)
-        {
-          if(ec == boost::asio::error::eof)
-          {
-            std::cerr << "RTDEReceiveInterface: Robot closed the connection!" << std::endl;
-          }
-          throw std::system_error(ec);
-        }
-      }
-      else
-      {
-        // Register that data was not available in this cycle
-        no_bytes_avail_cnt_++;
-        // If at least 2ms has passed without data available, try to read data again to detect de-synchronization.
-        if (no_bytes_avail_cnt_ > 20)
-        {
-          boost::system::error_code ec = rtde_->receiveData(robot_state_);
-          if(ec)
-          {
-            if(ec == boost::asio::error::eof)
-            {
-              std::cerr << "RTDEReceiveInterface: Robot closed the connection!" << std::endl;
-            }
-            throw std::system_error(ec);
-          }
-          no_bytes_avail_cnt_ = 0;
-        }
+    // Read latest RTDE package. This will block for READ_TIMEOUT, so the
+    // robot will effectively be in charge of setting the frequency of this loop unless RTDE
+    // communication doesn't work in which case the user will be notified.
 
-#if defined(__linux__) || defined(__APPLE__)
-        // Data not available on socket yet, yield to other threads and sleep before trying to receive data again.
-        std::this_thread::yield();
-        std::this_thread::sleep_for(std::chrono::microseconds(100));
-#endif
-      }
+    std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
+    if (data_pkg)
+    {
+      robot_data_ = std::move(data_pkg);
     }
-    catch (const boost::system::system_error& e) { // catch the boost exception
-      std::cerr << "RTDEReceiveInterface boost system Exception: (" << e.code() << ") " << e.what() << std::endl;
-      if (rtde_->isConnected()) {
-        rtde_->disconnect(e.code().value() != boost::asio::error::eof);
-      }
+    else
+    {
+      // The client isn't connected properly anymore / doesn't receive any data anymore. Stop the
+      // program.
+      std::cerr << "Could not get fresh data package from robot" << std::endl;
       th_.signalStop();
       record_thrd_.signalStop();
     }
+  }
+}
+
+template <typename T>
+void RTDEReceiveInterface::readData(const std::shared_ptr<urcl::rtde_interface::DataPackage>& robot_data,
+                                           const std::string& var_name, T& data)
+{
+  if (!robot_data->getData(var_name, data))
+  {
+    // This throwing should never happen unless misconfigured
+    std::string error_msg = "Did not find '" + var_name + "' in data sent from robot. This should not happen!";
+    throw std::runtime_error(error_msg);
   }
 }
 
@@ -304,9 +219,9 @@ bool RTDEReceiveInterface::startFileRecording(const std::string &filename, const
     record_variables_ = variables_;
   }
 
-  for (size_t i=0; i < record_variables_.size() ; i++)
+  /*for (size_t i=0; i < record_variables_.size() ; i++)
   {
-      uint16_t entry_size = robot_state_->getStateEntrySize(record_variables_[i]);
+      uint16_t entry_size = robot_data_->getStateEntrySize(record_variables_[i]);
       if (entry_size > 1)
       {
         for (int j = 0; j < entry_size; j++)
@@ -327,7 +242,8 @@ bool RTDEReceiveInterface::startFileRecording(const std::string &filename, const
         if (i != record_variables_.size() - 1)  // No comma at the end of line
           *file_recording_ << ",";
       }
-  }
+  }*/
+
   // End the header line
   *file_recording_ << std::endl;
 
@@ -349,168 +265,131 @@ bool RTDEReceiveInterface::stopFileRecording()
 
 void RTDEReceiveInterface::recordCallback(std::atomic<bool> *stop_thread)
 {
-  while (!*stop_thread)
+  /*while (!*stop_thread)
   {
     auto t_start = std::chrono::steady_clock::now();
     for (size_t i=0; i < record_variables_.size() ; i++)
     {
-      std::string entry_str = robot_state_->getStateEntryString(record_variables_[i]);
+      std::string entry_str = robot_data_->toString()->getStateEntryString(record_variables_[i]);
       *file_recording_ << entry_str;
       if (i != record_variables_.size() - 1)  // No comma at the end of line
         *file_recording_ << ",";
     }
     *file_recording_ << std::endl;  // End row
     waitPeriod(t_start);
-  }
-}
-
-bool RTDEReceiveInterface::isConnected()
-{
-  return rtde_->isConnected();
+    }*/
 }
 
 double RTDEReceiveInterface::getTimestamp()
 {
   double timestamp;
-  if (robot_state_->getStateData("timestamp", timestamp))
-    return timestamp;
-  else
-    throw std::runtime_error("unable to get state data for specified key: timestamp");
+  readData(robot_data_, "timestamp", timestamp);
+  return timestamp;
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetQ()
 {
-  std::vector<double> target_q;
-  if (robot_state_->getStateData("target_q", target_q))
-    return target_q;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_q");
+  vector6d_t target_q;
+  readData(robot_data_, "target_q", target_q);
+  return RTDEUtility::array_to_vector(target_q);
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetQd()
 {
-  std::vector<double> target_qd;
-  if (robot_state_->getStateData("target_qd", target_qd))
-    return target_qd;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_qd");
+  vector6d_t target_qd;
+  readData(robot_data_, "target_qd", target_qd);
+  return RTDEUtility::array_to_vector(target_qd);
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetQdd()
 {
-  std::vector<double> target_qdd;
-  if (robot_state_->getStateData("target_qdd", target_qdd))
-    return target_qdd;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_qdd");
+  vector6d_t target_qdd;
+  readData(robot_data_, "target_qdd", target_qdd);
+  return RTDEUtility::array_to_vector(target_qdd);
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetCurrent()
 {
-  std::vector<double> target_current;
-  if (robot_state_->getStateData("target_current", target_current))
-    return target_current;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_current");
+  vector6d_t target_current;
+  readData(robot_data_, "target_current", target_current);
+  return RTDEUtility::array_to_vector(target_current);
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetMoment()
 {
-  std::vector<double> target_moment;
-  if (robot_state_->getStateData("target_moment", target_moment))
-    return target_moment;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_moment");
+  vector6d_t target_moment;
+  readData(robot_data_, "target_moment", target_moment);
+  return RTDEUtility::array_to_vector(target_moment);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualQ()
 {
-  std::vector<double> actual_q;
-  if (robot_state_->getStateData("actual_q", actual_q))
-    return actual_q;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_q");
+  vector6d_t actual_q;
+  readData(robot_data_, "actual_q", actual_q);
+  return RTDEUtility::array_to_vector(actual_q);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualQd()
 {
-  std::vector<double> actual_qd;
-  if (robot_state_->getStateData("actual_qd", actual_qd))
-    return actual_qd;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_qd");
+  vector6d_t actual_qd;
+  readData(robot_data_, "actual_qd", actual_qd);
+  return RTDEUtility::array_to_vector(actual_qd);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualCurrent()
 {
-  std::vector<double> actual_current;
-  if (robot_state_->getStateData("actual_current", actual_current))
-    return actual_current;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_current");
+  vector6d_t actual_current;
+  readData(robot_data_, "actual_current", actual_current);
+  return RTDEUtility::array_to_vector(actual_current);
 }
 
 std::vector<double> RTDEReceiveInterface::getJointControlOutput()
 {
-  std::vector<double> joint_control_output;
-  if (robot_state_->getStateData("joint_control_output", joint_control_output))
-    return joint_control_output;
-  else
-    throw std::runtime_error("unable to get state data for specified key: joint_control_output");
+  vector6d_t joint_control_output;
+  readData(robot_data_, "joint_control_output", joint_control_output);
+  return RTDEUtility::array_to_vector(joint_control_output);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualTCPPose()
 {
-  std::vector<double> actual_tcp_pose;
-  if (robot_state_->getStateData("actual_TCP_pose", actual_tcp_pose))
-    return actual_tcp_pose;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_TCP_pose");
+  vector6d_t actual_tcp_pose;
+  readData(robot_data_, "actual_TCP_pose", actual_tcp_pose);
+  return RTDEUtility::array_to_vector(actual_tcp_pose);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualTCPSpeed()
 {
-  std::vector<double> actual_tcp_speed;
-  if (robot_state_->getStateData("actual_TCP_speed", actual_tcp_speed))
-    return actual_tcp_speed;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_TCP_speed");
+  vector6d_t actual_tcp_speed;
+  readData(robot_data_, "actual_TCP_speed", actual_tcp_speed);
+  return RTDEUtility::array_to_vector(actual_tcp_speed);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualTCPForce()
 {
-  std::vector<double> actual_tcp_force;
-  if (robot_state_->getStateData("actual_TCP_force", actual_tcp_force))
-    return actual_tcp_force;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_TCP_force");
+  vector6d_t actual_tcp_force;
+  readData(robot_data_, "actual_TCP_force", actual_tcp_force);
+  return RTDEUtility::array_to_vector(actual_tcp_force);
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetTCPPose()
 {
-  std::vector<double> target_tcp_pose;
-  if (robot_state_->getStateData("target_TCP_pose", target_tcp_pose))
-    return target_tcp_pose;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_TCP_pose");
+  vector6d_t target_tcp_pose;
+  readData(robot_data_, "target_TCP_pose", target_tcp_pose);
+  return RTDEUtility::array_to_vector(target_tcp_pose);
 }
 
 std::vector<double> RTDEReceiveInterface::getTargetTCPSpeed()
 {
-  std::vector<double> target_tcp_speed;
-  if (robot_state_->getStateData("target_TCP_speed", target_tcp_speed))
-    return target_tcp_speed;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_TCP_speed");
+  vector6d_t target_tcp_speed;
+  readData(robot_data_, "target_TCP_speed", target_tcp_speed);
+  return RTDEUtility::array_to_vector(target_tcp_speed);
 }
 
 uint64_t RTDEReceiveInterface::getActualDigitalInputBits()
 {
   uint64_t actual_digital_input_bits;
-  if (robot_state_->getStateData("actual_digital_input_bits", actual_digital_input_bits))
-    return actual_digital_input_bits;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_digital_input_bits");
+  readData(robot_data_, "actual_digital_input_bits", actual_digital_input_bits);
+  return actual_digital_input_bits;
 }
 
 bool RTDEReceiveInterface::getDigitalInState(std::uint8_t input_id)
@@ -522,146 +401,114 @@ bool RTDEReceiveInterface::getDigitalInState(std::uint8_t input_id)
 
 std::vector<double> RTDEReceiveInterface::getJointTemperatures()
 {
-  std::vector<double> joint_temperatures;
-  if (robot_state_->getStateData("joint_temperatures", joint_temperatures))
-    return joint_temperatures;
-  else
-    throw std::runtime_error("unable to get state data for specified key: joint_temperatures");
+  vector6d_t joint_temperatures;
+  readData(robot_data_, "joint_temperatures", joint_temperatures);
+  return RTDEUtility::array_to_vector(joint_temperatures);
 }
 
 double RTDEReceiveInterface::getActualExecutionTime()
 {
   double actual_execution_time;
-  if (robot_state_->getStateData("actual_execution_time", actual_execution_time))
-    return actual_execution_time;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_execution_time");
+  readData(robot_data_, "actual_execution_time", actual_execution_time);
+  return actual_execution_time;
 }
 
 int32_t RTDEReceiveInterface::getRobotMode()
 {
   int32_t robot_mode;
-  if (robot_state_->getStateData("robot_mode", robot_mode))
-    return robot_mode;
-  else
-    throw std::runtime_error("unable to get state data for specified key: robot_mode");
+  readData(robot_data_, "robot_mode", robot_mode);
+  return robot_mode;
 }
 
 uint32_t RTDEReceiveInterface::getRobotStatus()
 {
   uint32_t robot_status;
-  if (robot_state_->getStateData("robot_status_bits", robot_status))
-    return robot_status;
-  else
-    throw std::runtime_error("unable to get state data for specified key: robot_status");
+  readData(robot_data_, "robot_status_bits", robot_status);
+  return robot_status;
 }
 
 std::vector<int32_t> RTDEReceiveInterface::getJointMode()
 {
-  std::vector<int32_t> joint_mode;
-  if (robot_state_->getStateData("joint_mode", joint_mode))
-    return joint_mode;
-  else
-    throw std::runtime_error("unable to get state data for specified key: joint_mode");
+  vector6int32_t joint_mode;
+  readData(robot_data_, "joint_mode", joint_mode);
+  return RTDEUtility::array_to_vector(joint_mode);
 }
 
 int32_t RTDEReceiveInterface::getSafetyMode()
 {
   int32_t safety_mode;
-  if (robot_state_->getStateData("safety_mode", safety_mode))
-    return safety_mode;
-  else
-    throw std::runtime_error("unable to get state data for specified key: safety_mode");
+  readData(robot_data_, "safety_mode", safety_mode);
+  return safety_mode;
 }
 
 uint32_t RTDEReceiveInterface::getSafetyStatusBits()
 {
   uint32_t safety_status_bits;
-  if (robot_state_->getStateData("safety_status_bits", safety_status_bits))
-    return safety_status_bits;
-  else
-    throw std::runtime_error("unable to get state data for specified key: safety_status_bits");
+  readData(robot_data_, "safety_status_bits", safety_status_bits);
+  return safety_status_bits;
 }
 
 std::vector<double> RTDEReceiveInterface::getActualToolAccelerometer()
 {
-  std::vector<double> actual_tool_accelerometer;
-  if (robot_state_->getStateData("actual_tool_accelerometer", actual_tool_accelerometer))
-    return actual_tool_accelerometer;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_tool_accelerometer");
+  vector3d_t actual_tool_accelerometer;
+  readData(robot_data_, "actual_tool_accelerometer", actual_tool_accelerometer);
+  return RTDEUtility::array_to_vector(actual_tool_accelerometer);
 }
 
 double RTDEReceiveInterface::getSpeedScaling()
 {
   double speed_scaling;
-  if (robot_state_->getStateData("speed_scaling", speed_scaling))
-    return speed_scaling;
-  else
-    throw std::runtime_error("unable to get state data for specified key: speed_scaling");
+  readData(robot_data_, "speed_scaling", speed_scaling);
+  return speed_scaling;
 }
 
 double RTDEReceiveInterface::getTargetSpeedFraction()
 {
   double target_speed_fraction;
-  if (robot_state_->getStateData("target_speed_fraction", target_speed_fraction))
-    return target_speed_fraction;
-  else
-    throw std::runtime_error("unable to get state data for specified key: target_speed_fraction");
+  readData(robot_data_, "target_speed_fraction", target_speed_fraction);
+  return target_speed_fraction;
 }
 
 double RTDEReceiveInterface::getActualMomentum()
 {
   double actual_momentum;
-  if (robot_state_->getStateData("actual_momentum", actual_momentum))
-    return actual_momentum;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_momentum");
+  readData(robot_data_, "actual_momentum", actual_momentum);
+  return actual_momentum;
 }
 
 double RTDEReceiveInterface::getActualMainVoltage()
 {
   double actual_main_voltage;
-  if (robot_state_->getStateData("actual_main_voltage", actual_main_voltage))
-    return actual_main_voltage;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_main_voltage");
+  readData(robot_data_, "actual_main_voltage", actual_main_voltage);
+  return actual_main_voltage;
 }
 
 double RTDEReceiveInterface::getActualRobotVoltage()
 {
   double actual_robot_voltage;
-  if (robot_state_->getStateData("actual_robot_voltage", actual_robot_voltage))
-    return actual_robot_voltage;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_robot_voltage");
+  readData(robot_data_, "actual_robot_voltage", actual_robot_voltage);
+  return actual_robot_voltage;
 }
 
 double RTDEReceiveInterface::getActualRobotCurrent()
 {
   double actual_robot_current;
-  if (robot_state_->getStateData("actual_robot_current", actual_robot_current))
-    return actual_robot_current;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_robot_current");
+  readData(robot_data_, "actual_robot_current", actual_robot_current);
+  return actual_robot_current;
 }
 
 std::vector<double> RTDEReceiveInterface::getActualJointVoltage()
 {
-  std::vector<double> actual_joint_voltage;
-  if (robot_state_->getStateData("actual_joint_voltage", actual_joint_voltage))
-    return actual_joint_voltage;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_joint_voltage");
+  vector6d_t actual_joint_voltage;
+  readData(robot_data_, "actual_joint_voltage", actual_joint_voltage);
+  return RTDEUtility::array_to_vector(actual_joint_voltage);
 }
 
 uint64_t RTDEReceiveInterface::getActualDigitalOutputBits()
 {
   uint64_t actual_digital_output_bits;
-  if (robot_state_->getStateData("actual_digital_output_bits", actual_digital_output_bits))
-    return actual_digital_output_bits;
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_digital_output_bits");
+  readData(robot_data_, "actual_digital_output_bits", actual_digital_output_bits);
+  return actual_digital_output_bits;
 }
 
 bool RTDEReceiveInterface::getDigitalOutState(std::uint8_t output_id)
@@ -674,78 +521,62 @@ bool RTDEReceiveInterface::getDigitalOutState(std::uint8_t output_id)
 uint32_t RTDEReceiveInterface::getRuntimeState()
 {
   uint32_t runtime_state;
-  if (robot_state_->getStateData("runtime_state", runtime_state))
-    return runtime_state;
-  else
-    throw std::runtime_error("unable to get state data for specified key: runtime_state");
+  readData(robot_data_, "runtime_state", runtime_state);
+  return runtime_state;
 }
 
 double RTDEReceiveInterface::getStandardAnalogInput0()
 {
   double standard_analog_input0;
-  if (robot_state_->getStateData("standard_analog_input0", standard_analog_input0))
-    return standard_analog_input0;
-  else
-    throw std::runtime_error("unable to get state data for specified key: standard_analog_input_0");
+  readData(robot_data_, "standard_analog_input0", standard_analog_input0);
+  return standard_analog_input0;
 }
 
 double RTDEReceiveInterface::getStandardAnalogInput1()
 {
   double standard_analog_input1;
-  if (robot_state_->getStateData("standard_analog_input1", standard_analog_input1))
-    return standard_analog_input1;
-  else
-    throw std::runtime_error("unable to get state data for specified key: standard_analog_input_1");
+  readData(robot_data_, "standard_analog_input1", standard_analog_input1);
+  return standard_analog_input1;
 }
 
 double RTDEReceiveInterface::getStandardAnalogOutput0()
 {
   double standard_analog_output0;
-  if (robot_state_->getStateData("standard_analog_output0", standard_analog_output0))
-    return standard_analog_output0;
-  else
-    throw std::runtime_error("unable to get state data for specified key: standard_analog_output_0");
+  readData(robot_data_, "standard_analog_output0", standard_analog_output0);
+  return standard_analog_output0;
 }
 
 double RTDEReceiveInterface::getStandardAnalogOutput1()
 {
   double standard_analog_output1;
-  if (robot_state_->getStateData("standard_analog_output1", standard_analog_output1))
-    return standard_analog_output1;
-  else
-    throw std::runtime_error("unable to get state data for specified key: standard_analog_output_1");
+  readData(robot_data_, "standard_analog_output1", standard_analog_output1);
+  return standard_analog_output1;
 }
 
 double RTDEReceiveInterface::getPayload()
 {
   double payload;
-  if (robot_state_->getStateData("payload", payload))
-    return payload;
-  else
-    throw std::runtime_error("unable to get state data for specified key: payload");
+  readData(robot_data_,"payload", payload);
+  return payload;
 }
 
 std::vector<double> RTDEReceiveInterface::getPayloadCog()
 {
-  std::vector<double> payload_cog;
-  if (robot_state_->getStateData("payload_cog", payload_cog))
-    return payload_cog;
-  else
-    throw std::runtime_error("unable to get state data for specified key: payload_cog");
+  vector3d_t payload_cog;
+  readData(robot_data_,"payload_cog", payload_cog);
+  return RTDEUtility::array_to_vector(payload_cog);
 }
 
 std::vector<double> RTDEReceiveInterface::getPayloadInertia()
 {
-  std::vector<double> payload_inertia;
-  if (robot_state_->getStateData("payload_inertia", payload_inertia))
-    return payload_inertia;
-  else
-    throw std::runtime_error("unable to get state data for specified key: payload_inertia");
+  vector6d_t payload_inertia;
+  readData(robot_data_,"payload_inertia", payload_inertia);
+  return RTDEUtility::array_to_vector(payload_inertia);
 }
 
 bool RTDEReceiveInterface::isProtectiveStopped()
 {
-  if (robot_state_ != nullptr)
+  if (robot_data_ != nullptr)
   {
     std::bitset<32> safety_status_bits(getSafetyStatusBits());
     return safety_status_bits.test(SafetyStatus::IS_PROTECTIVE_STOPPED);
@@ -758,7 +589,7 @@ bool RTDEReceiveInterface::isProtectiveStopped()
 
 bool RTDEReceiveInterface::isEmergencyStopped()
 {
-  if (robot_state_ != nullptr)
+  if (robot_data_ != nullptr)
   {
     std::bitset<32> safety_status_bits(getSafetyStatusBits());
     return safety_status_bits.test(SafetyStatus::IS_EMERGENCY_STOPPED);
@@ -791,10 +622,8 @@ int RTDEReceiveInterface::getOutputIntRegister(int output_id)
   }
   std::string output_int_register_key = "output_int_register_" + std::to_string(output_id);
   int32_t output_int_register_val;
-  if (robot_state_->getStateData(output_int_register_key, output_int_register_val))
-    return output_int_register_val;
-  else
-    throw std::runtime_error("unable to get state data for specified key: "+output_int_register_key);
+  readData(robot_data_,output_int_register_key, output_int_register_val);
+  return output_int_register_val;
 }
 
 double RTDEReceiveInterface::getOutputDoubleRegister(int output_id)
@@ -820,38 +649,22 @@ double RTDEReceiveInterface::getOutputDoubleRegister(int output_id)
 
   std::string output_double_register_key = "output_double_register_" + std::to_string(output_id);
   double output_double_register_val;
-  if (robot_state_->getStateData(output_double_register_key, output_double_register_val))
-    return output_double_register_val;
-  else
-    throw std::runtime_error("unable to get state data for specified key: " + output_double_register_key);
+  readData(robot_data_,output_double_register_key, output_double_register_val);
+  return output_double_register_val;
 }
 
 std::vector<double> RTDEReceiveInterface::getFtRawWrench()
 {
-  std::vector<double> ft_raw_wrench;
-  if (robot_state_->getStateData("ft_raw_wrench", ft_raw_wrench))
-  {
-    if (!ft_raw_wrench.empty())
-      return ft_raw_wrench;
-    else
-      throw std::runtime_error("getFtRawWrench is only supported on PolyScope versions >= 5.9.0");
-  }
-  else
-    throw std::runtime_error("unable to get state data for specified key: ft_raw_wrench");
+  vector6d_t ft_raw_wrench;
+  readData(robot_data_,"ft_raw_wrench", ft_raw_wrench);
+  return RTDEUtility::array_to_vector(ft_raw_wrench);
 }
 
 std::vector<double> RTDEReceiveInterface::getActualCurrentAsTorque()
 {
-  std::vector<double> actual_current_as_torque;
-  if (robot_state_->getStateData("actual_current_as_torque", actual_current_as_torque))
-  {
-    if (!actual_current_as_torque.empty())
-      return actual_current_as_torque;
-    else
-      throw std::runtime_error("getActualCurrentAsTorque is only supported on PolyScope versions >= 5.23.0");
-  }
-  else
-    throw std::runtime_error("unable to get state data for specified key: actual_current_as_torque");
+  vector6d_t actual_current_as_torque;
+  readData(robot_data_,"actual_current_as_torque", actual_current_as_torque);
+  return RTDEUtility::array_to_vector(actual_current_as_torque);
 }
 
 double RTDEReceiveInterface::getSpeedScalingCombined()

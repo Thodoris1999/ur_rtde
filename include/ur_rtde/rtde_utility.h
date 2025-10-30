@@ -89,6 +89,22 @@ class PriorityInheritanceMutex
 class RTDEUtility
 {
  public:
+
+  /**
+    * @brief Converts a std::array to a std::vector.
+    * @tparam T The type of elements in the containers (e.g., double).
+    * @tparam N The size of the std::array.
+    * @param arr The input std::array to convert.
+    * @return A new std::vector containing a copy of the elements from the array.
+    */
+  template<typename T, size_t N>
+  static inline std::vector<T> array_to_vector(const std::array<T, N>& arr)
+  {
+      // Use the vector's range constructor
+      // It takes two iterators: one to the beginning and one to the end.
+      return std::vector<T>(arr.begin(), arr.end());
+  }
+
   static inline RTDEControlHeader readRTDEHeader(const std::vector<char> &data, uint32_t &message_offset)
   {
     RTDEControlHeader rtde_control_header;

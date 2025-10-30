@@ -266,12 +266,9 @@ PYBIND11_MODULE(rtde_receive, m)
            py::arg("variables") = std::vector<std::string>(), py::arg("verbose") = false,
            py::arg("use_upper_range_registers") = false,
            py::arg("rt_priority") = 0)
-      .def("disconnect", &RTDEReceiveInterface::disconnect, py::call_guard<py::gil_scoped_release>())
       .def("startFileRecording", &RTDEReceiveInterface::startFileRecording, py::arg("filename"),
            py::arg("variables") = std::vector<std::string>(), py::call_guard<py::gil_scoped_release>())
       .def("stopFileRecording", &RTDEReceiveInterface::stopFileRecording, py::call_guard<py::gil_scoped_release>())
-      .def("isConnected", &RTDEReceiveInterface::isConnected, DOC(ur_rtde, RTDEReceiveInterface, isConnected),
-           py::call_guard<py::gil_scoped_release>())
       .def("getTimestamp", &RTDEReceiveInterface::getTimestamp, DOC(ur_rtde, RTDEReceiveInterface, getTimestamp),
            py::call_guard<py::gil_scoped_release>())
       .def("getTargetQ", &RTDEReceiveInterface::getTargetQ, DOC(ur_rtde, RTDEReceiveInterface, getTargetQ),
