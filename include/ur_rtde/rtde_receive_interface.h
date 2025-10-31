@@ -1,4 +1,5 @@
 #pragma once
+#include <mutex>
 #ifndef RTDE_RECEIVE_INTERFACE_H
 #define RTDE_RECEIVE_INTERFACE_H
 
@@ -473,7 +474,7 @@ class RTDEReceiveInterface
 
   RTDE_EXPORT void recordCallback(std::atomic<bool> *stop_thread);
 
-  const std::shared_ptr<urcl::rtde_interface::DataPackage>& robot_data() const {
+  const std::shared_ptr<urcl::rtde_interface::DataPackage> robot_data() const {
     return robot_data_;
   }
 
@@ -515,6 +516,7 @@ class RTDEReceiveInterface
   std::shared_ptr<urcl::rtde_interface::RTDEClient> rtde_;
   ur_rtde::ThreadUtility th_;
   ur_rtde::ThreadUtility record_thrd_;
+  std::mutex robot_data_mutex_;
   std::shared_ptr<urcl::rtde_interface::DataPackage> robot_data_;
   PausingState pausing_state_;
   std::shared_ptr<std::ofstream> file_recording_;

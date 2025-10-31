@@ -7,7 +7,7 @@
 #include <ur_rtde/rtde_utility.h>
 #include <ur_rtde/thread_utility.h>
 #if !defined(_WIN32) && !defined(__APPLE__)
-#include <urcl/script_sender.h>
+#include <ur_client_library/control/script_sender.h>
 #endif
 #include <cstdint>
 #include <map>

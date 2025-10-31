@@ -6,7 +6,7 @@
 
 #include <cstddef>
 #if !defined(_WIN32) && !defined(__APPLE__)
-#include <urcl/script_sender.h>
+#include <ur_client_library/control/script_sender.h>
 #endif
 #include <bitset>
 #include <chrono>

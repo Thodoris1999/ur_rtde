@@ -1,6 +1,6 @@
 #include <ur_rtde/rtde_receive_interface.h>
 #include <boost/program_options.hpp>
-#include <thread>
+#include <ur_client_library/log.h>
 #include <chrono>
 #include <csignal>
 #include <string>
@@ -45,11 +45,15 @@ int main(int argc, char* argv[])
     double frequency = vm["frequency"].as<double>();
     RTDEReceiveInterface rtde_receive(vm["robot_ip"].as<std::string>(), frequency, {}, true, false);
 
-    rtde_receive.startFileRecording(vm["output"].as<std::string>());
+    rtde_receive.startFileRecording(vm["output"].as<std::string>(), {"actual_TCP_pose", "actual_q"});
     std::cout << "Data recording started. press [Ctrl-C] to end recording." << std::endl;
     int i=0;
     while (running)
     {
+      //steady_clock::time_point t_start = rtde_receive.initPeriod();
+      //std::cout << "Robot state: " << std::endl << rtde_receive.robot_data()->toString() << std::endl;
+      //rtde_receive.waitPeriod(t_start);
+      // steady_clock::time_point t_start = rtde_receive.initPeriod();
       steady_clock::time_point t_start = rtde_receive.initPeriod();
       if (i % 10 == 0)
       {

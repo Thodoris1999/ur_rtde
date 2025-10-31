@@ -2,18 +2,450 @@
 #include <ur_rtde/rtde.h>
 #include <ur_rtde/rtde_receive_interface.h>
 #include <ur_rtde/rtde_utility.h>
+#include <ur_rtde/rtde_log_handler.h>
 #include <ur_client_library/rtde/rtde_client.h>
 #include <ur_client_library/rtde/rtde_package.h>
 #include <ur_client_library/types.h>
+#include <ur_client_library/rtde/data_package.h>
+#include <ur_client_library/log.h>
 
 #include <bitset>
 #include <chrono>
+#include <cstdint>
 #include <iostream>
 #include <iomanip>
+#include <memory>
 #include <thread>
 #include <fstream>
+#include <mutex>
+#include <variant>
 
 using namespace urcl;
+
+std::unordered_map<std::string, rtde_interface::DataPackage::_rtde_type_variant> g_type_list{
+  // INPUTS
+  { "speed_slider_mask", uint32_t() },
+  { "speed_slider_fraction", double() },
+  { "standard_digital_output_mask", uint8_t() },
+  { "standard_digital_output", uint8_t() },
+  { "configurable_digital_output_mask", uint8_t() },
+  { "configurable_digital_output", uint8_t() },
+  { "standard_analog_output_mask", uint8_t() },
+  { "standard_analog_output_type", uint8_t() },
+  { "standard_analog_output_0", double() },
+  { "standard_analog_output_1", double() },
+  { "external_force_torque", vector6d_t() },
+
+  // INPUT / OUTPUT
+  { "input_bit_registers0_to_31", uint32_t() },
+  { "input_bit_registers32_to_63", uint32_t() },
+  { "input_bit_register_64", bool() },
+  { "input_bit_register_65", bool() },
+  { "input_bit_register_66", bool() },
+  { "input_bit_register_67", bool() },
+  { "input_bit_register_68", bool() },
+  { "input_bit_register_69", bool() },
+  { "input_bit_register_70", bool() },
+  { "input_bit_register_71", bool() },
+  { "input_bit_register_72", bool() },
+  { "input_bit_register_73", bool() },
+  { "input_bit_register_74", bool() },
+  { "input_bit_register_75", bool() },
+  { "input_bit_register_76", bool() },
+  { "input_bit_register_77", bool() },
+  { "input_bit_register_78", bool() },
+  { "input_bit_register_79", bool() },
+  { "input_bit_register_80", bool() },
+  { "input_bit_register_81", bool() },
+  { "input_bit_register_82", bool() },
+  { "input_bit_register_83", bool() },
+  { "input_bit_register_84", bool() },
+  { "input_bit_register_85", bool() },
+  { "input_bit_register_86", bool() },
+  { "input_bit_register_87", bool() },
+  { "input_bit_register_88", bool() },
+  { "input_bit_register_89", bool() },
+  { "input_bit_register_90", bool() },
+  { "input_bit_register_91", bool() },
+  { "input_bit_register_92", bool() },
+  { "input_bit_register_93", bool() },
+  { "input_bit_register_94", bool() },
+  { "input_bit_register_95", bool() },
+  { "input_bit_register_96", bool() },
+  { "input_bit_register_97", bool() },
+  { "input_bit_register_98", bool() },
+  { "input_bit_register_99", bool() },
+  { "input_bit_register_100", bool() },
+  { "input_bit_register_101", bool() },
+  { "input_bit_register_102", bool() },
+  { "input_bit_register_103", bool() },
+  { "input_bit_register_104", bool() },
+  { "input_bit_register_105", bool() },
+  { "input_bit_register_106", bool() },
+  { "input_bit_register_107", bool() },
+  { "input_bit_register_108", bool() },
+  { "input_bit_register_109", bool() },
+  { "input_bit_register_110", bool() },
+  { "input_bit_register_111", bool() },
+  { "input_bit_register_112", bool() },
+  { "input_bit_register_113", bool() },
+  { "input_bit_register_114", bool() },
+  { "input_bit_register_115", bool() },
+  { "input_bit_register_116", bool() },
+  { "input_bit_register_117", bool() },
+  { "input_bit_register_118", bool() },
+  { "input_bit_register_119", bool() },
+  { "input_bit_register_120", bool() },
+  { "input_bit_register_121", bool() },
+  { "input_bit_register_122", bool() },
+  { "input_bit_register_123", bool() },
+  { "input_bit_register_124", bool() },
+  { "input_bit_register_125", bool() },
+  { "input_bit_register_126", bool() },
+  { "input_bit_register_127", bool() },
+  { "input_int_register_0", int32_t() },
+  { "input_int_register_1", int32_t() },
+  { "input_int_register_2", int32_t() },
+  { "input_int_register_3", int32_t() },
+  { "input_int_register_4", int32_t() },
+  { "input_int_register_5", int32_t() },
+  { "input_int_register_6", int32_t() },
+  { "input_int_register_7", int32_t() },
+  { "input_int_register_8", int32_t() },
+  { "input_int_register_9", int32_t() },
+  { "input_int_register_10", int32_t() },
+  { "input_int_register_11", int32_t() },
+  { "input_int_register_12", int32_t() },
+  { "input_int_register_13", int32_t() },
+  { "input_int_register_14", int32_t() },
+  { "input_int_register_15", int32_t() },
+  { "input_int_register_16", int32_t() },
+  { "input_int_register_17", int32_t() },
+  { "input_int_register_18", int32_t() },
+  { "input_int_register_19", int32_t() },
+  { "input_int_register_20", int32_t() },
+  { "input_int_register_21", int32_t() },
+  { "input_int_register_22", int32_t() },
+  { "input_int_register_23", int32_t() },
+  { "input_int_register_24", int32_t() },
+  { "input_int_register_25", int32_t() },
+  { "input_int_register_26", int32_t() },
+  { "input_int_register_27", int32_t() },
+  { "input_int_register_28", int32_t() },
+  { "input_int_register_29", int32_t() },
+  { "input_int_register_30", int32_t() },
+  { "input_int_register_31", int32_t() },
+  { "input_int_register_32", int32_t() },
+  { "input_int_register_33", int32_t() },
+  { "input_int_register_34", int32_t() },
+  { "input_int_register_35", int32_t() },
+  { "input_int_register_36", int32_t() },
+  { "input_int_register_37", int32_t() },
+  { "input_int_register_38", int32_t() },
+  { "input_int_register_39", int32_t() },
+  { "input_int_register_40", int32_t() },
+  { "input_int_register_41", int32_t() },
+  { "input_int_register_42", int32_t() },
+  { "input_int_register_43", int32_t() },
+  { "input_int_register_44", int32_t() },
+  { "input_int_register_45", int32_t() },
+  { "input_int_register_46", int32_t() },
+  { "input_int_register_47", int32_t() },
+  { "input_double_register_0", double() },
+  { "input_double_register_1", double() },
+  { "input_double_register_2", double() },
+  { "input_double_register_3", double() },
+  { "input_double_register_4", double() },
+  { "input_double_register_5", double() },
+  { "input_double_register_6", double() },
+  { "input_double_register_7", double() },
+  { "input_double_register_8", double() },
+  { "input_double_register_9", double() },
+  { "input_double_register_10", double() },
+  { "input_double_register_11", double() },
+  { "input_double_register_12", double() },
+  { "input_double_register_13", double() },
+  { "input_double_register_14", double() },
+  { "input_double_register_15", double() },
+  { "input_double_register_16", double() },
+  { "input_double_register_17", double() },
+  { "input_double_register_18", double() },
+  { "input_double_register_19", double() },
+  { "input_double_register_20", double() },
+  { "input_double_register_21", double() },
+  { "input_double_register_22", double() },
+  { "input_double_register_23", double() },
+  { "input_double_register_24", double() },
+  { "input_double_register_25", double() },
+  { "input_double_register_26", double() },
+  { "input_double_register_27", double() },
+  { "input_double_register_28", double() },
+  { "input_double_register_29", double() },
+  { "input_double_register_30", double() },
+  { "input_double_register_31", double() },
+  { "input_double_register_32", double() },
+  { "input_double_register_33", double() },
+  { "input_double_register_34", double() },
+  { "input_double_register_35", double() },
+  { "input_double_register_36", double() },
+  { "input_double_register_37", double() },
+  { "input_double_register_38", double() },
+  { "input_double_register_39", double() },
+  { "input_double_register_40", double() },
+  { "input_double_register_41", double() },
+  { "input_double_register_42", double() },
+  { "input_double_register_43", double() },
+  { "input_double_register_44", double() },
+  { "input_double_register_45", double() },
+  { "input_double_register_46", double() },
+  { "input_double_register_47", double() },
+
+  // OUTPUTS
+  { "timestamp", double() },
+  { "target_q", vector6d_t() },
+  { "target_qd", vector6d_t() },
+  { "target_qdd", vector6d_t() },
+  { "target_current", vector6d_t() },
+  { "target_moment", vector6d_t() },
+  { "actual_q", vector6d_t() },
+  { "actual_qd", vector6d_t() },
+  { "actual_current", vector6d_t() },
+  { "actual_current_window", vector6d_t() },
+  { "actual_current_as_torque", vector6d_t() },
+  { "joint_control_output", vector6d_t() },
+  { "actual_TCP_pose", vector6d_t() },
+  { "actual_TCP_speed", vector6d_t() },
+  { "actual_TCP_force", vector6d_t() },
+  { "target_TCP_pose", vector6d_t() },
+  { "target_TCP_speed", vector6d_t() },
+  { "tcp_offset", vector6d_t() },
+  { "actual_TCP_acceleration", vector6d_t() },
+  { "target_TCP_acceleration", vector6d_t() },
+  { "actual_digital_input_bits", uint64_t() },
+  { "actual_configurable_digital_input_bits", uint64_t() },
+  { "joint_temperatures", vector6d_t() },
+  { "actual_execution_time", double() },
+  { "target_execution_time", double() },
+  { "robot_mode", int32_t() },
+  { "joint_mode", vector6int32_t() },
+  { "safety_mode", int32_t() },
+  { "safety_status", int32_t() },
+  { "actual_tool_accelerometer", vector3d_t() },
+  { "speed_scaling", double() },
+  { "target_speed_fraction", double() },
+  { "actual_momentum", double() },
+  { "actual_main_voltage", double() },
+  { "actual_robot_voltage", double() },
+  { "actual_robot_current", double() },
+  { "actual_joint_voltage", vector6d_t() },
+  { "actual_digital_output_bits", uint64_t() },
+  { "actual_configurable_digital_output_bits", uint64_t() },
+  { "runtime_state", uint32_t() },
+  { "elbow_position", vector3d_t() },
+  { "elbow_velocity", vector3d_t() },
+  { "robot_status_bits", uint32_t() },
+  { "safety_status_bits", uint32_t() },
+  { "analog_io_types", uint32_t() },
+  { "standard_analog_input0", double() },
+  { "standard_analog_input1", double() },
+  { "standard_analog_output0", double() },
+  { "standard_analog_output1", double() },
+  { "io_current", double() },
+  { "output_bit_registers0_to_31", uint32_t() },
+  { "output_bit_registers32_to_63", uint32_t() },
+  { "output_bit_register_64", bool() },
+  { "output_bit_register_65", bool() },
+  { "output_bit_register_66", bool() },
+  { "output_bit_register_67", bool() },
+  { "output_bit_register_68", bool() },
+  { "output_bit_register_69", bool() },
+  { "output_bit_register_70", bool() },
+  { "output_bit_register_71", bool() },
+  { "output_bit_register_72", bool() },
+  { "output_bit_register_73", bool() },
+  { "output_bit_register_74", bool() },
+  { "output_bit_register_75", bool() },
+  { "output_bit_register_76", bool() },
+  { "output_bit_register_77", bool() },
+  { "output_bit_register_78", bool() },
+  { "output_bit_register_79", bool() },
+  { "output_bit_register_80", bool() },
+  { "output_bit_register_81", bool() },
+  { "output_bit_register_82", bool() },
+  { "output_bit_register_83", bool() },
+  { "output_bit_register_84", bool() },
+  { "output_bit_register_85", bool() },
+  { "output_bit_register_86", bool() },
+  { "output_bit_register_87", bool() },
+  { "output_bit_register_88", bool() },
+  { "output_bit_register_89", bool() },
+  { "output_bit_register_90", bool() },
+  { "output_bit_register_91", bool() },
+  { "output_bit_register_92", bool() },
+  { "output_bit_register_93", bool() },
+  { "output_bit_register_94", bool() },
+  { "output_bit_register_95", bool() },
+  { "output_bit_register_96", bool() },
+  { "output_bit_register_97", bool() },
+  { "output_bit_register_98", bool() },
+  { "output_bit_register_99", bool() },
+  { "output_bit_register_100", bool() },
+  { "output_bit_register_101", bool() },
+  { "output_bit_register_102", bool() },
+  { "output_bit_register_103", bool() },
+  { "output_bit_register_104", bool() },
+  { "output_bit_register_105", bool() },
+  { "output_bit_register_106", bool() },
+  { "output_bit_register_107", bool() },
+  { "output_bit_register_108", bool() },
+  { "output_bit_register_109", bool() },
+  { "output_bit_register_110", bool() },
+  { "output_bit_register_111", bool() },
+  { "output_bit_register_112", bool() },
+  { "output_bit_register_113", bool() },
+  { "output_bit_register_114", bool() },
+  { "output_bit_register_115", bool() },
+  { "output_bit_register_116", bool() },
+  { "output_bit_register_117", bool() },
+  { "output_bit_register_118", bool() },
+  { "output_bit_register_119", bool() },
+  { "output_bit_register_120", bool() },
+  { "output_bit_register_121", bool() },
+  { "output_bit_register_122", bool() },
+  { "output_bit_register_123", bool() },
+  { "output_bit_register_124", bool() },
+  { "output_bit_register_125", bool() },
+  { "output_bit_register_126", bool() },
+  { "output_bit_register_127", bool() },
+  { "output_int_register_0", int32_t() },
+  { "output_int_register_1", int32_t() },
+  { "output_int_register_2", int32_t() },
+  { "output_int_register_3", int32_t() },
+  { "output_int_register_4", int32_t() },
+  { "output_int_register_5", int32_t() },
+  { "output_int_register_6", int32_t() },
+  { "output_int_register_7", int32_t() },
+  { "output_int_register_8", int32_t() },
+  { "output_int_register_9", int32_t() },
+  { "output_int_register_10", int32_t() },
+  { "output_int_register_11", int32_t() },
+  { "output_int_register_12", int32_t() },
+  { "output_int_register_13", int32_t() },
+  { "output_int_register_14", int32_t() },
+  { "output_int_register_15", int32_t() },
+  { "output_int_register_16", int32_t() },
+  { "output_int_register_17", int32_t() },
+  { "output_int_register_18", int32_t() },
+  { "output_int_register_19", int32_t() },
+  { "output_int_register_20", int32_t() },
+  { "output_int_register_21", int32_t() },
+  { "output_int_register_22", int32_t() },
+  { "output_int_register_23", int32_t() },
+  { "output_int_register_24", int32_t() },
+  { "output_int_register_25", int32_t() },
+  { "output_int_register_26", int32_t() },
+  { "output_int_register_27", int32_t() },
+  { "output_int_register_28", int32_t() },
+  { "output_int_register_29", int32_t() },
+  { "output_int_register_30", int32_t() },
+  { "output_int_register_31", int32_t() },
+  { "output_int_register_32", int32_t() },
+  { "output_int_register_33", int32_t() },
+  { "output_int_register_34", int32_t() },
+  { "output_int_register_35", int32_t() },
+  { "output_int_register_36", int32_t() },
+  { "output_int_register_37", int32_t() },
+  { "output_int_register_38", int32_t() },
+  { "output_int_register_39", int32_t() },
+  { "output_int_register_40", int32_t() },
+  { "output_int_register_41", int32_t() },
+  { "output_int_register_42", int32_t() },
+  { "output_int_register_43", int32_t() },
+  { "output_int_register_44", int32_t() },
+  { "output_int_register_45", int32_t() },
+  { "output_int_register_46", int32_t() },
+  { "output_int_register_47", int32_t() },
+  { "output_double_register_0", double() },
+  { "output_double_register_1", double() },
+  { "output_double_register_2", double() },
+  { "output_double_register_3", double() },
+  { "output_double_register_4", double() },
+  { "output_double_register_5", double() },
+  { "output_double_register_6", double() },
+  { "output_double_register_7", double() },
+  { "output_double_register_8", double() },
+  { "output_double_register_9", double() },
+  { "output_double_register_10", double() },
+  { "output_double_register_11", double() },
+  { "output_double_register_12", double() },
+  { "output_double_register_13", double() },
+  { "output_double_register_14", double() },
+  { "output_double_register_15", double() },
+  { "output_double_register_16", double() },
+  { "output_double_register_17", double() },
+  { "output_double_register_18", double() },
+  { "output_double_register_19", double() },
+  { "output_double_register_20", double() },
+  { "output_double_register_21", double() },
+  { "output_double_register_22", double() },
+  { "output_double_register_23", double() },
+  { "output_double_register_24", double() },
+  { "output_double_register_25", double() },
+  { "output_double_register_26", double() },
+  { "output_double_register_27", double() },
+  { "output_double_register_28", double() },
+  { "output_double_register_29", double() },
+  { "output_double_register_30", double() },
+  { "output_double_register_31", double() },
+  { "output_double_register_32", double() },
+  { "output_double_register_33", double() },
+  { "output_double_register_34", double() },
+  { "output_double_register_35", double() },
+  { "output_double_register_36", double() },
+  { "output_double_register_37", double() },
+  { "output_double_register_38", double() },
+  { "output_double_register_39", double() },
+  { "output_double_register_40", double() },
+  { "output_double_register_41", double() },
+  { "output_double_register_42", double() },
+  { "output_double_register_43", double() },
+  { "output_double_register_44", double() },
+  { "output_double_register_45", double() },
+  { "output_double_register_46", double() },
+  { "output_double_register_47", double() },
+  { "actual_robot_energy_consumed", double() },
+  { "actual_robot_braking_energy_dissipated", double() },
+  { "encoder0_raw", int32_t() },
+  { "encoder1_raw", int32_t() },
+  { "euromap67_input_bits", uint32_t() },
+  { "euromap67_output_bits", uint32_t() },
+  { "euromap67_24V_voltage", double() },
+  { "euromap67_24V_current", double() },
+  { "tool_mode", uint32_t() },
+  { "tool_analog_input_types", uint32_t() },
+  { "tool_analog_input0", double() },
+  { "tool_analog_input1", double() },
+  { "tool_output_voltage", int32_t() },
+  { "tool_output_current", double() },
+  { "tool_temperature", double() },
+  { "tool_output_mode", uint8_t() },
+  { "tool_digital_output0_mode", uint8_t() },
+  { "tool_digital_output1_mode", uint8_t() },
+  { "tcp_force_scalar", double() },
+  { "joint_position_deviation_ratio", double() },
+  { "collision_detection_ratio", double() },
+  { "ft_raw_wrench", vector6d_t() },
+  { "wrench_calc_from_currents", vector6d_t() },
+  { "payload", double() },
+  { "payload_cog", vector3d_t() },
+  { "payload_inertia", vector6d_t() },
+  { "script_control_line", uint32_t() },
+  { "time_scale_source", int32_t() },
+
+  // NOT IN OFFICIAL DOCS
+  { "tool_digital_output_mask", uint8_t() },
+  { "tool_digital_output", uint8_t() },
+};
 
 namespace ur_rtde
 {
@@ -26,19 +458,22 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
       use_upper_range_registers_(use_upper_range_registers),
       rt_priority_(rt_priority)
 {
+  std::unique_ptr<RTDELogHandler> log_handler(new RTDELogHandler);
+  urcl::registerLogHandler(std::move(log_handler));
+  urcl::setLogLevel(urcl::LogLevel::INFO);
+
   // Check if realtime kernel is available and set realtime priority for the interface.
   if (RTDEUtility::isRealtimeKernelAvailable())
   {
     if (!RTDEUtility::setRealtimePriority(rt_priority_))
     {
-      std::cerr << "RTDEReceiveInterface: Warning! Failed to set realtime priority even though a realtime kernel is "
-                   "available." << std::endl;
+      URCL_LOG_WARN("Failed to set realtime priority even though a realtime kernel is available!");
     }
     else
     {
       if (verbose_)
       {
-        std::cout << "RTDEReceiveInterface: realtime priority set successfully!" << std::endl;
+        URCL_LOG_INFO("Realtime priority set successfully!");
       }
     }
   }
@@ -46,19 +481,26 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
   {
     if (verbose_)
     {
-      std::cout << "RTDEReceiveInterface: realtime kernel not found, consider using a realtime kernel for better "
-                   "performance."
-                << std::endl;
+      URCL_LOG_INFO("Realtime kernel not found, consider using a realtime kernel for better "
+                   "performance (not required).");
     }
   }
+
+  if (use_upper_range_registers_)
+    register_offset_ = 24;
+  else
+    register_offset_ = 0;
+
   // Setup output recipes
   setupRecipes();
   // Note that the input recipes are empty for the receive interface.
   std::vector<std::string> input_recipes = {};
 
-  rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname, notifier_, variables_, input_recipes, frequency_);
-  const unsigned long max_connection_attempts = 10;
-  rtde_->init(max_connection_attempts);
+  rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname_, notifier_, variables_, input_recipes, frequency_);
+  const unsigned long max_connection_attempts = 3;
+  const std::chrono::milliseconds reconnection_timeout(2000);
+  //urcl::setLogLevel(urcl::LogLevel::ERROR);
+  rtde_->init(max_connection_attempts, reconnection_timeout);
 
   // Set delta time to be used by recordCallback
   delta_time_ = 1 / frequency_;
@@ -67,19 +509,17 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
   pausing_state_ = PausingState::RUNNING;
   pausing_ramp_up_increment_ = 0.01;
 
-  if (use_upper_range_registers_)
-    register_offset_ = 24;
-  else
-    register_offset_ = 0;
-
   // Start RTDE data synchronization
   rtde_->start();
+  urcl::setLogLevel(urcl::LogLevel::INFO);
+  std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
+  if (data_pkg)
+  {
+    robot_data_ = std::move(data_pkg);
+  }
 
   // Start executing receiveCallback
   th_.start(std::bind(&RTDEReceiveInterface::receiveCallback, this, std::placeholders::_1));
-
-  // Wait until the first robot state has been received
-  std::this_thread::sleep_for(std::chrono::microseconds(100));
 }
 
 RTDEReceiveInterface::~RTDEReceiveInterface()
@@ -168,7 +608,9 @@ void RTDEReceiveInterface::receiveCallback(std::atomic<bool> *stop_thread)
     std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
     if (data_pkg)
     {
+      robot_data_mutex_.lock();
       robot_data_ = std::move(data_pkg);
+      robot_data_mutex_.unlock();
     }
     else
     {
@@ -185,6 +627,7 @@ template <typename T>
 void RTDEReceiveInterface::readData(const std::shared_ptr<urcl::rtde_interface::DataPackage>& robot_data,
                                            const std::string& var_name, T& data)
 {
+  std::scoped_lock lock(robot_data_mutex_);
   if (!robot_data->getData(var_name, data))
   {
     // This throwing should never happen unless misconfigured
@@ -210,39 +653,62 @@ bool RTDEReceiveInterface::startFileRecording(const std::string &filename, const
   *file_recording_ << std::fixed << std::setprecision(6);
 
   // Write header
+
   if (!variables.empty())
   {
-    record_variables_ = variables;
+      record_variables_ = variables;
   }
   else
   {
-    record_variables_ = variables_;
+      record_variables_ = variables_;
   }
 
-  /*for (size_t i=0; i < record_variables_.size() ; i++)
+  for (size_t i=0; i < record_variables_.size() ; i++)
   {
-      uint16_t entry_size = robot_data_->getStateEntrySize(record_variables_[i]);
-      if (entry_size > 1)
+    rtde_interface::DataPackage::_rtde_type_variant entry = g_type_list[record_variables_[i]];
+    uint16_t entry_size = 0;
+    if (std::holds_alternative<bool>(entry))
+      entry_size = 1;
+    else if (std::holds_alternative<uint8_t>(entry))
+      entry_size = 1;
+    else if (std::holds_alternative<uint32_t>(entry))
+      entry_size = 1;
+    else if (std::holds_alternative<uint64_t>(entry))
+      entry_size = 1;
+    else if (std::holds_alternative<int32_t>(entry))
+      entry_size = 1;
+    else if (std::holds_alternative<double>(entry))
+      entry_size = 1;
+    else if (std::holds_alternative<vector3d_t>(entry))
+      entry_size = 3;
+    else if (std::holds_alternative<vector6d_t>(entry))
+      entry_size = 6;
+    else if (std::holds_alternative<vector6int32_t>(entry))
+      entry_size = 6;
+    else if (std::holds_alternative<vector6uint32_t>(entry))
+      entry_size = 6;
+
+    if (entry_size > 1)
+    {
+      for (int j = 0; j < entry_size; j++)
       {
-        for (int j = 0; j < entry_size; j++)
+        *file_recording_ << record_variables_[i] + '_' + std::to_string(j);
+        if (i != record_variables_.size() - 1)  // No comma at the end of line
+        *file_recording_ << ",";
+        else
         {
-          *file_recording_ << record_variables_[i] + '_' + std::to_string(j);
-          if (i != record_variables_.size() - 1)  // No comma at the end of line
+        if (j != entry_size - 1)
             *file_recording_ << ",";
-          else
-          {
-            if (j != entry_size - 1)
-              *file_recording_ << ",";
-          }
         }
       }
-      else
-      {
-        *file_recording_ << record_variables_[i];
-        if (i != record_variables_.size() - 1)  // No comma at the end of line
+    }
+    else
+    {
+      *file_recording_ << record_variables_[i];
+      if (i != record_variables_.size() - 1)  // No comma at the end of line
           *file_recording_ << ",";
-      }
-  }*/
+    }
+  }
 
   // End the header line
   *file_recording_ << std::endl;
@@ -265,19 +731,109 @@ bool RTDEReceiveInterface::stopFileRecording()
 
 void RTDEReceiveInterface::recordCallback(std::atomic<bool> *stop_thread)
 {
-  /*while (!*stop_thread)
+  while (!*stop_thread)
   {
     auto t_start = std::chrono::steady_clock::now();
-    for (size_t i=0; i < record_variables_.size() ; i++)
+    for (size_t i=0; i < record_variables_.size(); i++)
     {
-      std::string entry_str = robot_data_->toString()->getStateEntryString(record_variables_[i]);
-      *file_recording_ << entry_str;
+      rtde_interface::DataPackage::_rtde_type_variant entry = g_type_list[record_variables_[i]];
+      std::string entry_str = "";
+      if (std::holds_alternative<bool>(entry))
+      {
+        bool entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        entry_str = std::to_string(entry_data);
+        *file_recording_ << entry_str;
+      }
+      else if (std::holds_alternative<uint8_t>(entry))
+      {
+        uint8_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        entry_str = std::to_string(entry_data);
+        *file_recording_ << entry_str;
+      }
+      else if (std::holds_alternative<uint32_t>(entry))
+      {
+        uint32_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        entry_str = std::to_string(entry_data);
+        *file_recording_ << entry_str;
+      }
+      else if (std::holds_alternative<uint64_t>(entry))
+      {
+        uint64_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        entry_str = std::to_string(entry_data);
+        *file_recording_ << entry_str;
+      }
+      else if (std::holds_alternative<int32_t>(entry))
+      {
+        int32_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        entry_str = std::to_string(entry_data);
+        *file_recording_ << entry_str;
+      }
+      else if (std::holds_alternative<double>(entry))
+      {
+        double entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        entry_str = std::to_string(entry_data);
+        *file_recording_ << entry_str;
+      }
+      else if (std::holds_alternative<vector3d_t>(entry))
+      {
+        vector3d_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        for (size_t j=0; j< entry_data.size(); j++)
+        {
+          entry_str = std::to_string(entry_data[j]);
+          *file_recording_ << entry_str;
+          if (j != entry_data.size() - 1)  // No comma at the end of line
+            *file_recording_ << ",";
+        }
+      }
+      else if (std::holds_alternative<vector6d_t>(entry))
+      {
+        vector6d_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        for (size_t j=0; j< entry_data.size(); j++)
+        {
+          entry_str = std::to_string(entry_data[j]);
+          *file_recording_ << entry_str;
+          if (j != entry_data.size() - 1)  // No comma at the end of line
+            *file_recording_ << ",";
+        }
+      }
+      else if (std::holds_alternative<vector6int32_t>(entry))
+      {
+        vector6int32_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        for (size_t j=0; j< entry_data.size(); j++)
+        {
+          entry_str = std::to_string(entry_data[j]);
+          *file_recording_ << entry_str;
+          if (j != entry_data.size() - 1)  // No comma at the end of line
+            *file_recording_ << ",";
+        }
+      }
+      else if (std::holds_alternative<vector6uint32_t>(entry))
+      {
+        vector6uint32_t entry_data;
+        readData(robot_data_, record_variables_[i], entry_data);
+        for (size_t j=0; j< entry_data.size(); j++)
+        {
+          entry_str = std::to_string(entry_data[j]);
+          *file_recording_ << entry_str;
+          if (j != entry_data.size() - 1)  // No comma at the end of line
+            *file_recording_ << ",";
+        }
+      }
       if (i != record_variables_.size() - 1)  // No comma at the end of line
         *file_recording_ << ",";
     }
     *file_recording_ << std::endl;  // End row
     waitPeriod(t_start);
-    }*/
+    }
 }
 
 double RTDEReceiveInterface::getTimestamp()
