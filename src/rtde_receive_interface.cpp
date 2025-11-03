@@ -510,6 +510,7 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
 
   // Start RTDE data synchronization
   rtde_->start();
+
   urcl::setLogLevel(urcl::LogLevel::INFO);
   std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
   if (data_pkg)

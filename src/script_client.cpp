@@ -1,5 +1,4 @@
 #include <ur_rtde/script_client.h>
-
 #include <algorithm>
 #include <boost/asio/connect.hpp>
 #include <boost/asio/ip/tcp.hpp>

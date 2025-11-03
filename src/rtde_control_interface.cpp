@@ -1,15 +1,14 @@
+#include <ur_client_library/control/script_sender.h>
+#include <ur_client_library/rtde/rtde_client.h>
 #include <ur_rtde/dashboard_client.h>
 #include <ur_rtde/robot_state.h>
 #include <ur_rtde/rtde_control_interface.h>
 #include <ur_rtde/rtde_utility.h>
 #include <ur_rtde/script_client.h>
 
-#include <cstddef>
-#if !defined(_WIN32) && !defined(__APPLE__)
-#include <ur_client_library/control/script_sender.h>
-#endif
 #include <bitset>
 #include <chrono>
+#include <cstddef>
 #include <functional>
 #include <iostream>
 #include <thread>
@@ -37,15 +36,13 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   {
     if (!RTDEUtility::setRealtimePriority(rt_priority_))
     {
-      std::cerr << "RTDEControlInterface: Warning! Failed to set realtime priority even though a realtime kernel is "
-                   "available."
-                << std::endl;
+      URCL_LOG_WARN("Failed to set realtime priority even though a realtime kernel is available!");
     }
     else
     {
       if (verbose_)
       {
-        std::cout << "RTDEControlInterface: realtime priority set successfully!" << std::endl;
+        URCL_LOG_INFO("Realtime priority set successfully!");
       }
     }
   }
@@ -53,20 +50,33 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   {
     if (verbose_)
     {
-      std::cout << "RTDEControlInterface: realtime kernel not found, consider using a realtime kernel for better "
-                   "performance."
-                << std::endl;
+      URCL_LOG_INFO(
+          "Realtime kernel not found, consider using a realtime kernel for better "
+          "performance (not required).");
     }
   }
 
-  // Connect to the RTDE interface and get the controller version
-  no_bytes_avail_cnt_ = 0;
-  port_ = 30004;
+  if (use_upper_range_registers_)
+    register_offset_ = 24;
+  else
+    register_offset_ = 0;
+
+  // Setup the output recipes
+  setupOutputRecipes();
+
+  const std::vector<std::string> input_recipes_ = {""};
+  rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname_, notifier_, output_variables_, input_variables_);
+
+  // Setup the input recipes
+  setupInputRecipes();
+
+  // init RTDEClient
   custom_script_running_ = false;
-  rtde_ = std::make_shared<RTDE>(hostname_, port_, verbose_);
-  rtde_->connect();
-  rtde_->negotiateProtocolVersion();
-  versions_ = rtde_->getControllerVersion();
+  const unsigned long max_connection_attempts = 3;
+  const std::chrono::milliseconds reconnection_timeout(2000);
+  urcl::setLogLevel(urcl::LogLevel::ERROR);
+  rtde_->init(max_connection_attempts, reconnection_timeout);
+  versions_ = rtde_->getVersion();
 
   if (verbose_)
   {
@@ -103,16 +113,9 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
     }
   }
 
-  if (frequency_ < 0)  // frequency not specified, set it based on controller version.
-  {
-    frequency_ = 125;
-    // If e-Series Robot set frequency to 500Hz
-    if (versions_.major > CB3_MAJOR_VERSION)
-      frequency_ = 500;
-  }
-
   // Set delta time to be used by receiveCallback
-  delta_time_ = 1 / frequency_;
+  if (frequency_ > 0)
+    delta_time_ = 1 / frequency_;
 
   // Create a connection to the script server
   script_client_ = std::make_shared<ScriptClient>(hostname_, versions_.major, versions_.minor);
@@ -136,43 +139,18 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
     register_offset_ = 0;
   }
 
-  // Setup default recipes
-  setupRecipes(frequency_);
-
-  // Init Robot state
-  robot_state_ = std::make_shared<RobotState>(state_names_);
-
-  // Wait until RTDE data synchronization has started
-  if (verbose_)
-    std::cout << "Waiting for RTDE data synchronization to start..." << std::endl;
-  std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
-
   // Start RTDE data synchronization
-  rtde_->sendStart();
+  rtde_->start();
 
-  while (!rtde_->isStarted())
+  urcl::setLogLevel(urcl::LogLevel::INFO);
+  std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
+  if (data_pkg)
   {
-    // Wait until RTDE data synchronization has started or timeout
-    std::chrono::high_resolution_clock::time_point current_time = std::chrono::high_resolution_clock::now();
-    auto duration = std::chrono::duration_cast<std::chrono::seconds>(current_time - start_time).count();
-    if (duration > RTDE_START_SYNCHRONIZATION_TIMEOUT)
-    {
-      break;
-    }
-    std::this_thread::sleep_for(std::chrono::microseconds(500));
+    robot_data_ = std::move(data_pkg);
   }
-
-  if (!rtde_->isStarted())
-    throw std::logic_error("Failed to start RTDE data synchronization, before timeout");
 
   // Start executing receiveCallback
   th_.start(std::bind(&RTDEControlInterface::receiveCallback, this, std::placeholders::_1));
-
-  // Wait until the first robot state has been received
-  while (!robot_state_->getFirstStateReceived())
-  {
-    std::this_thread::sleep_for(std::chrono::microseconds(100));
-  }
 
   // Clear command register
   sendClearCommand();
@@ -210,7 +188,6 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
     }
   }
 
-#if !defined(_WIN32) && !defined(__APPLE__)
   // When the user wants to use ur_rtde with the ExternalControl UR Cap
   if (!upload_script_ && use_external_control_ur_cap_)
   {
@@ -244,15 +221,6 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
       }
     }
   }
-#else
-  ur_cap_port_ = 50002;
-  if (!upload_script_ && use_external_control_ur_cap_)
-  {
-    throw std::logic_error(
-        "The use of ExternalControl UR Cap is not supported on Windows and Apple yet."
-        " Please contact author");
-  }
-#endif
 
   // When the user wants to use a custom script / program on the controller interacting with ur_rtde.
   if (!upload_script_ && !use_external_control_ur_cap_)
@@ -336,12 +304,7 @@ void RTDEControlInterface::disconnect()
 {
   // Stop the receive callback function
   th_.stop();
-
-  if (rtde_ != nullptr)
-  {
-    if (rtde_->isConnected())
-      rtde_->disconnect();
-  }
+  rtde_->pause();
 
   if (script_client_ != nullptr)
   {
@@ -362,11 +325,6 @@ void RTDEControlInterface::disconnect()
   std::this_thread::sleep_for(std::chrono::milliseconds(500));
 }
 
-bool RTDEControlInterface::isConnected()
-{
-  return rtde_->isConnected();
-}
-
 bool RTDEControlInterface::waitForNextState()
 {
   double start_timestamp = 0.0;
@@ -383,83 +341,41 @@ bool RTDEControlInterface::waitForNextState()
   return true;
 }
 
-bool RTDEControlInterface::setupRecipes(const double &frequency)
+bool RTDEControlInterface::setupOutputRecipes()
 {
   // Setup output
-  state_names_ = {"timestamp", "robot_status_bits", "safety_status_bits", "runtime_state"};
-  auto controller_version = rtde_->getControllerVersion();
-  uint32_t major_version = std::get<MAJOR_VERSION>(controller_version);
-  uint32_t minor_version = std::get<MINOR_VERSION>(controller_version);
-
-  if ((major_version == 10 && minor_version >= 9) || (major_version == 5 && minor_version >= 23))
+  output_variables_ = {"timestamp", "robot_status_bits", "safety_status_bits", "runtime_state"};
+  if (use_upper_range_registers_)
   {
-    // For PolyScopeX or PolyScope 5.23 or above - add registers for use with direct torque control
-    if (use_upper_range_registers_)
-    {
-      if (verbose_)
-        std::cerr
-            << "Warning! in order to use the functions getMassMatrix(), getJacobian(), getJacobianTimeDerivative() and "
-               "getCoriolisAndCentrifugalTorques, both the upper and lower ranges of RTDE registers are necessary!"
-            << std::endl;
-    }
-    register_offset_ = 0;
     for (int i = 0; i <= 2; i++)
-      state_names_.emplace_back(outIntReg(i));
-    for (size_t i = 0; i < 24; i++)
-      state_names_.emplace_back(outDoubleReg(i));
-    for (size_t i = 36; i < 48; i++)
-      state_names_.emplace_back(outDoubleReg(i));
+      output_variables_.emplace_back(outIntReg(i));
+    for (int i = 0; i <= 5; i++)
+      output_variables_.emplace_back(outDoubleReg(i));
   }
   else
   {
-    if (use_upper_range_registers_)
-    {
-      if ((major_version == 3 && minor_version >= 9) || (major_version == 5 && minor_version >= 3))
-      {
-        for (int i = 0; i <= 2; i++)
-          state_names_.emplace_back(outIntReg(i));
-        for (int i = 0; i <= 5; i++)
-          state_names_.emplace_back(outDoubleReg(i));
-      }
-      else
-      {
-        std::cerr << "Warning! The upper range of the integer output registers are only available on PolyScope versions "
-                     ">3.9 or >5.3"
-                  << std::endl;
-      }
-    }
-    else
-    {
-      if (major_version >= 3 && minor_version >= 4)
-      {
-        for (int i = 0; i <= 2; i++)
-          state_names_.emplace_back(outIntReg(i));
-        for (int i = 0; i <= 5; i++)
-          state_names_.emplace_back(outDoubleReg(i));
-      }
-      else
-      {
-        std::cerr
-            << "Warning! The lower range of the double output registers are only available on PolyScope versions >3.4"
-            << std::endl;
-      }
-    }
+    for (int i = 0; i <= 2; i++)
+      output_variables_.emplace_back(outIntReg(i));
+    for (int i = 0; i <= 5; i++)
+      output_variables_.emplace_back(outDoubleReg(i));
   }
+  return true;
+}
 
-  rtde_->sendOutputSetup(state_names_, frequency);
-
+bool RTDEControlInterface::setupInputRecipes()
+{
   // Setup input recipes
   // Recipe 1
   std::vector<std::string> async_setp_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                                inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
                                                inDoubleReg(7), inIntReg(1)};
-  rtde_->sendInputSetup(async_setp_input);
+  rtde_->getWriter().setInputRecipe(async_setp_input);
 
   // Recipe 2
   std::vector<std::string> servoj_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                            inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
                                            inDoubleReg(7), inDoubleReg(8), inDoubleReg(9), inDoubleReg(10)};
-  rtde_->sendInputSetup(servoj_input);
+  rtde_->getWriter().setInputRecipe(servoj_input);
 
   // Recipe 3
   std::vector<std::string> force_mode_input = {
@@ -468,104 +384,104 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
       inDoubleReg(4),  inDoubleReg(5),  inDoubleReg(6),  inDoubleReg(7),  inDoubleReg(8),  inDoubleReg(9),
       inDoubleReg(10), inDoubleReg(11), inDoubleReg(12), inDoubleReg(13), inDoubleReg(14), inDoubleReg(15),
       inDoubleReg(16), inDoubleReg(17)};
-  rtde_->sendInputSetup(force_mode_input);
+  rtde_->getWriter().setInputRecipe(force_mode_input);
 
   // Recipe 4
   std::vector<std::string> no_cmd_input = {inIntReg(0)};
-  rtde_->sendInputSetup(no_cmd_input);
+  rtde_->getWriter().setInputRecipe(no_cmd_input);
 
   // Recipe 5
   std::vector<std::string> servoc_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                            inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
                                            inDoubleReg(7), inDoubleReg(8)};
-  rtde_->sendInputSetup(servoc_input);
+  rtde_->getWriter().setInputRecipe(servoc_input);
 
   // Recipe 6
   std::vector<std::string> wrench_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                            inDoubleReg(3), inDoubleReg(4), inDoubleReg(5)};
-  rtde_->sendInputSetup(wrench_input);
+  rtde_->getWriter().setInputRecipe(wrench_input);
 
   // Recipe 7
   std::vector<std::string> set_payload_input = {inIntReg(0), inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                                 inDoubleReg(3)};
-  rtde_->sendInputSetup(set_payload_input);
+  rtde_->getWriter().setInputRecipe(set_payload_input);
 
   // Recipe 8
   std::vector<std::string> force_mode_parameters_input = {inIntReg(0), inDoubleReg(0)};
-  rtde_->sendInputSetup(force_mode_parameters_input);
+  rtde_->getWriter().setInputRecipe(force_mode_parameters_input);
 
   // Recipe 9
   std::vector<std::string> get_actual_joint_positions_history_input = {inIntReg(0), inIntReg(1)};
-  rtde_->sendInputSetup(get_actual_joint_positions_history_input);
+  rtde_->getWriter().setInputRecipe(get_actual_joint_positions_history_input);
 
   // Recipe 10
   std::vector<std::string> get_inverse_kin_input = {inIntReg(0),     inDoubleReg(0),  inDoubleReg(1), inDoubleReg(2),
                                                     inDoubleReg(3),  inDoubleReg(4),  inDoubleReg(5), inDoubleReg(6),
                                                     inDoubleReg(7),  inDoubleReg(8),  inDoubleReg(9), inDoubleReg(10),
                                                     inDoubleReg(11), inDoubleReg(12), inDoubleReg(13)};
-  rtde_->sendInputSetup(get_inverse_kin_input);
+  rtde_->getWriter().setInputRecipe(get_inverse_kin_input);
 
   // Recipe 11
   std::vector<std::string> watchdog_input = {inIntReg(0)};
-  rtde_->sendInputSetup(watchdog_input);
+  rtde_->getWriter().setInputRecipe(watchdog_input);
 
   // Recipe 12
   std::vector<std::string> pose_trans_input = {
       inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2), inDoubleReg(3),  inDoubleReg(4), inDoubleReg(5),
       inDoubleReg(6), inDoubleReg(7), inDoubleReg(8), inDoubleReg(9), inDoubleReg(10), inDoubleReg(11)};
-  rtde_->sendInputSetup(pose_trans_input);
+  rtde_->getWriter().setInputRecipe(pose_trans_input);
 
   // Recipe 13
   std::vector<std::string> setp_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2), inDoubleReg(3),
                                          inDoubleReg(4), inDoubleReg(5), inDoubleReg(6), inDoubleReg(7)};
-  rtde_->sendInputSetup(setp_input);
+  rtde_->getWriter().setInputRecipe(setp_input);
 
   // Recipe 14
   std::vector<std::string> jog_input = {inIntReg(0),     inDoubleReg(0),  inDoubleReg(1), inDoubleReg(2),
                                         inDoubleReg(3),  inDoubleReg(4),  inDoubleReg(5), inDoubleReg(6),
                                         inDoubleReg(7),  inDoubleReg(8),  inDoubleReg(9), inDoubleReg(10),
                                         inDoubleReg(11), inDoubleReg(12), inDoubleReg(13)};
-  rtde_->sendInputSetup(jog_input);
+  rtde_->getWriter().setInputRecipe(jog_input);
 
   // Recipe 15
   std::vector<std::string> async_path_input = {inIntReg(0), inIntReg(1)};
-  rtde_->sendInputSetup(async_path_input);
+  rtde_->getWriter().setInputRecipe(async_path_input);
 
   // Recipe 16
   std::vector<std::string> move_until_contact_input = {inIntReg(0),     inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                                        inDoubleReg(3),  inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
                                                        inDoubleReg(7),  inDoubleReg(8), inDoubleReg(9), inDoubleReg(10),
                                                        inDoubleReg(11), inDoubleReg(12)};
-  rtde_->sendInputSetup(move_until_contact_input);
+  rtde_->getWriter().setInputRecipe(move_until_contact_input);
 
   // Recipe 17
   std::vector<std::string> freedrive_mode_input = {
       inIntReg(0),    inIntReg(1),    inIntReg(2),    inIntReg(3),    inIntReg(4),    inIntReg(5),   inIntReg(6),
       inDoubleReg(0), inDoubleReg(1), inDoubleReg(2), inDoubleReg(3), inDoubleReg(4), inDoubleReg(5)};
-  rtde_->sendInputSetup(freedrive_mode_input);
+  rtde_->getWriter().setInputRecipe(freedrive_mode_input);
 
   // Recipe 18
   std::vector<std::string> ft_rtde_input_enable = {inIntReg(0),    inIntReg(1),    inDoubleReg(0),
                                                    inDoubleReg(1), inDoubleReg(2), inDoubleReg(3),
                                                    inDoubleReg(4), inDoubleReg(5), inDoubleReg(6)};
-  rtde_->sendInputSetup(ft_rtde_input_enable);
+  rtde_->getWriter().setInputRecipe(ft_rtde_input_enable);
 
   // Recipe 19 - STOPL and STOPJ
   std::vector<std::string> stopl_stopj_input = {inIntReg(0), inDoubleReg(0), inIntReg(1)};
-  rtde_->sendInputSetup(stopl_stopj_input);
+  rtde_->getWriter().setInputRecipe(stopl_stopj_input);
 
   // Recipe 20
   std::vector<std::string> set_target_payload_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                                        inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inDoubleReg(6),
                                                        inDoubleReg(7), inDoubleReg(8), inDoubleReg(9)};
 
-  rtde_->sendInputSetup(set_target_payload_input);
+  rtde_->getWriter().setInputRecipe(set_target_payload_input);
 
   // Recipe 21
   std::vector<std::string> torque_cmd_input = {inIntReg(0),    inDoubleReg(0), inDoubleReg(1), inDoubleReg(2),
                                                inDoubleReg(3), inDoubleReg(4), inDoubleReg(5), inIntReg(1)};
 
-  rtde_->sendInputSetup(torque_cmd_input);
+  rtde_->getWriter().setInputRecipe(torque_cmd_input);
 
   // Recipe 22
   std::vector<std::string> get_jacobian_time_derivative = {
@@ -574,13 +490,13 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
       inDoubleReg(9),  inDoubleReg(10), inDoubleReg(11), inDoubleReg(12), inDoubleReg(13),
       inDoubleReg(14), inDoubleReg(15), inDoubleReg(16), inDoubleReg(17)};
 
-  rtde_->sendInputSetup(get_jacobian_time_derivative);
+  rtde_->getWriter().setInputRecipe(get_jacobian_time_derivative);
 
   // Recipe 23 - external_force_torque should be last because its optional depending on flags
   if (!no_ext_ft_)
   {
     std::vector<std::string> external_ft_input = {inIntReg(0), "external_force_torque"};
-    rtde_->sendInputSetup(external_ft_input);
+    rtde_->getWriter().setInputRecipe(external_ft_input);
   }
 
   return true;
@@ -588,13 +504,7 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
 
 void RTDEControlInterface::receiveCallback(std::atomic<bool> *stop_thread)
 {
-  // If someone calls disconnect() stop_thread_ is set to false, so we only
-  // execute the while loop as long as stop_thread_ is true. But this check is
-  // not sufficient because in case of a network connection loss, the rtde_
-  // connection is closed. Therefore we also need to check, if rtde_ is still
-  // connected. only if these two requirements are met, it is safe to access
-  // the rtde_ functions.
-  while (!*stop_thread && rtde_->isConnected())
+  while (!*stop_thread)
   {
     // Receive and update the robot state
     try
@@ -2409,11 +2319,6 @@ bool RTDEControlInterface::sendCommand(const RTDE::RobotCommand &cmd)
   {
     std::cerr << "RTDEControlInterface: Lost connection to robot..." << std::endl;
     std::cerr << e.what() << std::endl;
-    if (rtde_ != nullptr)
-    {
-      if (rtde_->isConnected())
-        rtde_->disconnect();
-    }
     th_.signalStop();
     return false;
   }

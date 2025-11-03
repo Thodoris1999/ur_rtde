@@ -1,4 +1,5 @@
 #pragma once
+#include "ur_client_library/ur/version_information.h"
 #ifndef RTDE_CONTROL_INTERFACE_H
 #define RTDE_CONTROL_INTERFACE_H
 
@@ -6,9 +7,11 @@
 #include <ur_rtde/rtde_export.h>
 #include <ur_rtde/rtde_utility.h>
 #include <ur_rtde/thread_utility.h>
-#if !defined(_WIN32) && !defined(__APPLE__)
+
 #include <ur_client_library/control/script_sender.h>
-#endif
+#include <ur_client_library/rtde/rtde_client.h>
+#include <ur_client_library/rtde/data_package.h>
+
 #include <cstdint>
 #include <map>
 #include <tuple>
@@ -309,11 +312,6 @@ class RTDEControlInterface
    * @returns Can be used to disconnect from the robot.
    */
   RTDE_EXPORT void disconnect();
-
-  /**
-   * @returns Connection status for RTDE, useful for checking for lost connection.
-   */
-  RTDE_EXPORT bool isConnected();
 
   /**
    * @returns When the next state has been received
@@ -1216,7 +1214,9 @@ class RTDEControlInterface
   }
 
  private:
-  bool setupRecipes(const double &frequency);
+  bool setupOutputRecipes();
+
+  bool setupInputRecipes();
 
   bool sendCommand(const RTDE::RobotCommand &cmd);
 
@@ -1288,17 +1288,16 @@ class RTDEControlInterface
   int rt_priority_;
   double delta_time_;
   int register_offset_;
-  std::shared_ptr<RTDE> rtde_;
+  std::shared_ptr<urcl::rtde_interface::RTDEClient> rtde_;
+  urcl::comm::INotifier notifier_;
   ur_rtde::ThreadUtility th_;
   std::shared_ptr<DashboardClient> db_client_;
   std::shared_ptr<ScriptClient> script_client_;
   std::shared_ptr<RobotState> robot_state_;
-#if !defined(_WIN32) && !defined(__APPLE__)
   std::unique_ptr<urcl::control::ScriptSender> urcl_script_sender_;
-#endif
-  std::vector<std::string> state_names_;
-  // major, minor, bugfix, build numbers.
-  Versions versions_{};
+  std::vector<std::string> output_variables_;
+  std::vector<std::string> input_variables_;
+  urcl::VersionInformation versions_;
   std::string serial_number_;
   size_t no_bytes_avail_cnt_;
 };

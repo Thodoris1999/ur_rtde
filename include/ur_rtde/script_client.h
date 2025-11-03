@@ -3,6 +3,7 @@
 #define RTDE_SCRIPT_CLIENT_H
 
 #include <ur_rtde/rtde_export.h>
+#include <ur_client_library/control/script_sender.h>
 
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -84,6 +85,7 @@ class ScriptClient
   std::shared_ptr<boost::asio::io_context> io_context_;
   std::shared_ptr<boost::asio::ip::tcp::socket> socket_;
   std::shared_ptr<boost::asio::ip::tcp::resolver> resolver_;
+  std::shared_ptr<urcl::control::ScriptSender> script_sender_;
   std::vector<ScriptInjectItem> script_injections_;
 };
 
