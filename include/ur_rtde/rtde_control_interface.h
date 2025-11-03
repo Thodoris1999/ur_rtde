@@ -1,5 +1,4 @@
 #pragma once
-#include "ur_client_library/ur/version_information.h"
 #ifndef RTDE_CONTROL_INTERFACE_H
 #define RTDE_CONTROL_INTERFACE_H
 
@@ -11,6 +10,7 @@
 #include <ur_client_library/control/script_sender.h>
 #include <ur_client_library/rtde/rtde_client.h>
 #include <ur_client_library/rtde/data_package.h>
+#include <ur_client_library/ur/version_information.h>
 
 #include <cstdint>
 #include <map>
@@ -42,6 +42,8 @@
 #define UR_SERVO_GAIN_MIN 100
 #define UR_BLEND_MAX 2.0
 #define UR_BLEND_MIN 0.0
+
+const std::chrono::milliseconds READ_TIMEOUT{ 100 };
 
 // forward declarations
 namespace boost
@@ -1202,11 +1204,6 @@ class RTDEControlInterface
   // Unlocks a protective stop via the dashboard client.
   void unlockProtectiveStop();
 
-  // Returns the version numbers of the robot.
-  const Versions &versions() const
-  {
-    return versions_;
-  }
   // Returns the serial number acquired by dashboard client upon connection.
   const std::string &serial_number() const
   {
@@ -1294,10 +1291,11 @@ class RTDEControlInterface
   std::shared_ptr<DashboardClient> db_client_;
   std::shared_ptr<ScriptClient> script_client_;
   std::shared_ptr<RobotState> robot_state_;
+  std::shared_ptr<urcl::rtde_interface::DataPackage> robot_data_;
+  std::mutex robot_data_mutex_;
   std::unique_ptr<urcl::control::ScriptSender> urcl_script_sender_;
   std::vector<std::string> output_variables_;
   std::vector<std::string> input_variables_;
-  urcl::VersionInformation versions_;
   std::string serial_number_;
   size_t no_bytes_avail_cnt_;
 };

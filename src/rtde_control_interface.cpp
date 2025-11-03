@@ -76,21 +76,21 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   const std::chrono::milliseconds reconnection_timeout(2000);
   urcl::setLogLevel(urcl::LogLevel::ERROR);
   rtde_->init(max_connection_attempts, reconnection_timeout);
-  versions_ = rtde_->getVersion();
+  urcl::VersionInformation versions = rtde_->getVersion();
 
   if (verbose_)
   {
-    std::cout << "PolyScope major version: " << versions_.major << std::endl;
-    std::cout << "PolyScope minor version: " << versions_.minor << std::endl;
+    std::cout << "PolyScope major version: " << versions.major << std::endl;
+    std::cout << "PolyScope minor version: " << versions.minor << std::endl;
   }
 
-  if (versions_.major < 10)
+  if (versions.major < 10)
   {
     // --- Only for PolyScope 5 ---
     // Create a connection to the dashboard server
     db_client_ = std::make_shared<DashboardClient>(hostname_);
     db_client_->connect();
-    if (versions_.major == 5 && versions_.minor > 5)
+    if (versions.major == 5 && versions.minor > 5)
     {
       serial_number_ = db_client_->getSerialNumber();
     }
@@ -101,7 +101,7 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
       // 192.168.56.101 is the CI ursim test ip address.
       if (hostname_ != "localhost" && hostname_ != "127.0.0.1" && hostname_ != "192.168.56.101")
       {
-        if (versions_.major == 5 && versions_.minor > 5)
+        if (versions.major == 5 && versions.minor > 5)
         {
           // Check if robot is in remote control
           if (!db_client_->isInRemoteControl())
@@ -118,8 +118,8 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
     delta_time_ = 1 / frequency_;
 
   // Create a connection to the script server
-  script_client_ = std::make_shared<ScriptClient>(hostname_, versions_.major, versions_.minor);
-  if (versions_.major < 10)
+  script_client_ = std::make_shared<ScriptClient>(hostname_, versions.major, versions.minor);
+  if (versions.major < 10)
   {
     // For PolyScopeX we do not connect with the script client.
     script_client_->connect();
@@ -155,7 +155,7 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   // Clear command register
   sendClearCommand();
 
-  if (versions_.major < 10)
+  if (versions.major < 10)
   {
     // We only upload the control script through the script client on PolyScope5.
     if (upload_script_)
@@ -187,6 +187,8 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
       }
     }
   }
+
+  std::chrono::high_resolution_clock::time_point start_time = std::chrono::high_resolution_clock::now();
 
   // When the user wants to use ur_rtde with the ExternalControl UR Cap
   if (!upload_script_ && use_external_control_ur_cap_)
@@ -506,54 +508,23 @@ void RTDEControlInterface::receiveCallback(std::atomic<bool> *stop_thread)
 {
   while (!*stop_thread)
   {
-    // Receive and update the robot state
-    try
-    {
-      if (rtde_->isDataAvailable())
-      {
-        no_bytes_avail_cnt_ = 0;
-        boost::system::error_code ec = rtde_->receiveData(robot_state_);
-        if (ec)
-        {
-          if (ec == boost::asio::error::eof)
-          {
-            std::cerr << "RTDEControlInterface: Robot closed the connection!" << std::endl;
-          }
-          throw std::system_error(ec);
-        }
-      }
-      else
-      {
-        // Register that data was not available in this cycle
-        no_bytes_avail_cnt_++;
-        // If at least 2ms has passed without data available, try to read data again to detect de-synchronization.
-        if (no_bytes_avail_cnt_ > 20)
-        {
-          boost::system::error_code ec = rtde_->receiveData(robot_state_);
-          if (ec)
-          {
-            if (ec == boost::asio::error::eof)
-            {
-              std::cerr << "RTDEControlInterface: Robot closed the connection!" << std::endl;
-            }
-            throw std::system_error(ec);
-          }
-          no_bytes_avail_cnt_ = 0;
-        }
+    // Read latest RTDE package. This will block for READ_TIMEOUT, so the
+    // robot will effectively be in charge of setting the frequency of this loop unless RTDE
+    // communication doesn't work in which case the user will be notified.
 
-#if defined(__linux__) || defined(__APPLE__)
-        // Data not available on socket yet, yield to other threads and sleep before trying to receive data again.
-        std::this_thread::yield();
-        std::this_thread::sleep_for(std::chrono::microseconds(100));
-#endif
-      }
-    }
-    catch (std::exception &e)
+    std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
+    if (data_pkg)
     {
-      std::cerr << "RTDEControlInterface: Could not receive data from robot..." << std::endl;
-      std::cerr << "RTDEControlInterface Exception: " << e.what() << std::endl;
+      robot_data_mutex_.lock();
+      robot_data_ = std::move(data_pkg);
+      robot_data_mutex_.unlock();
+    }
+    else
+    {
+      // The client isn't connected properly anymore / doesn't receive any data anymore. Stop the
+      // program.
+      std::cerr << "Could not get fresh data package from robot" << std::endl;
       th_.signalStop();
-      return;
     }
   }
 }
