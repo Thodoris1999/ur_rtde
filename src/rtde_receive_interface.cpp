@@ -19,6 +19,7 @@
 #include <fstream>
 #include <mutex>
 #include <variant>
+#include <type_traits>
 
 using namespace urcl;
 
@@ -493,13 +494,11 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
 
   // Setup output recipes
   setupRecipes();
-  // Note that the input recipes are empty for the receive interface.
-  std::vector<std::string> input_recipes = {};
-
-  rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname_, notifier_, variables_, input_recipes, frequency_);
+  const std::vector<std::string> input_recipes_ = {""};
+  rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname_, notifier_, variables_, input_recipes_);
   const unsigned long max_connection_attempts = 3;
   const std::chrono::milliseconds reconnection_timeout(2000);
-  //urcl::setLogLevel(urcl::LogLevel::ERROR);
+  urcl::setLogLevel(urcl::LogLevel::ERROR);
   rtde_->init(max_connection_attempts, reconnection_timeout);
 
   // Set delta time to be used by recordCallback
@@ -667,25 +666,18 @@ bool RTDEReceiveInterface::startFileRecording(const std::string &filename, const
   {
     rtde_interface::DataPackage::_rtde_type_variant entry = g_type_list[record_variables_[i]];
     uint16_t entry_size = 0;
-    if (std::holds_alternative<bool>(entry))
-      entry_size = 1;
-    else if (std::holds_alternative<uint8_t>(entry))
-      entry_size = 1;
-    else if (std::holds_alternative<uint32_t>(entry))
-      entry_size = 1;
-    else if (std::holds_alternative<uint64_t>(entry))
-      entry_size = 1;
-    else if (std::holds_alternative<int32_t>(entry))
-      entry_size = 1;
-    else if (std::holds_alternative<double>(entry))
+    if (std::holds_alternative<bool>(entry) ||
+      std::holds_alternative<uint8_t>(entry) ||
+      std::holds_alternative<uint32_t>(entry) ||
+      std::holds_alternative<uint64_t>(entry) ||
+      std::holds_alternative<int32_t>(entry) ||
+      std::holds_alternative<double>(entry))
       entry_size = 1;
     else if (std::holds_alternative<vector3d_t>(entry))
       entry_size = 3;
-    else if (std::holds_alternative<vector6d_t>(entry))
-      entry_size = 6;
-    else if (std::holds_alternative<vector6int32_t>(entry))
-      entry_size = 6;
-    else if (std::holds_alternative<vector6uint32_t>(entry))
+    else if (std::holds_alternative<vector6d_t>(entry) ||
+      std::holds_alternative<vector6int32_t>(entry) ||
+      std::holds_alternative<vector6uint32_t>(entry))
       entry_size = 6;
 
     if (entry_size > 1)
@@ -737,97 +729,53 @@ void RTDEReceiveInterface::recordCallback(std::atomic<bool> *stop_thread)
     for (size_t i=0; i < record_variables_.size(); i++)
     {
       rtde_interface::DataPackage::_rtde_type_variant entry = g_type_list[record_variables_[i]];
-      std::string entry_str = "";
-      if (std::holds_alternative<bool>(entry))
+      const auto& variable_name = record_variables_[i];
+
+      std::visit([&](auto&& val)
       {
-        bool entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        entry_str = std::to_string(entry_data);
-        *file_recording_ << entry_str;
-      }
-      else if (std::holds_alternative<uint8_t>(entry))
-      {
-        uint8_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        entry_str = std::to_string(entry_data);
-        *file_recording_ << entry_str;
-      }
-      else if (std::holds_alternative<uint32_t>(entry))
-      {
-        uint32_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        entry_str = std::to_string(entry_data);
-        *file_recording_ << entry_str;
-      }
-      else if (std::holds_alternative<uint64_t>(entry))
-      {
-        uint64_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        entry_str = std::to_string(entry_data);
-        *file_recording_ << entry_str;
-      }
-      else if (std::holds_alternative<int32_t>(entry))
-      {
-        int32_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        entry_str = std::to_string(entry_data);
-        *file_recording_ << entry_str;
-      }
-      else if (std::holds_alternative<double>(entry))
-      {
-        double entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        entry_str = std::to_string(entry_data);
-        *file_recording_ << entry_str;
-      }
-      else if (std::holds_alternative<vector3d_t>(entry))
-      {
-        vector3d_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        for (size_t j=0; j< entry_data.size(); j++)
+        // Get the concrete type T held by the variant
+        using T = std::decay_t<decltype(val)>;
+        // Handle all scalar types
+        if constexpr (
+          std::is_same_v<T, bool> ||
+          std::is_same_v<T, uint8_t> ||
+          std::is_same_v<T, uint32_t> ||
+          std::is_same_v<T, uint64_t> ||
+          std::is_same_v<T, int32_t> ||
+          std::is_same_v<T, double>
+        )
         {
-          entry_str = std::to_string(entry_data[j]);
-          *file_recording_ << entry_str;
-          if (j != entry_data.size() - 1)  // No comma at the end of line
-            *file_recording_ << ",";
+          T entry_data;
+          readData(robot_data_, variable_name, entry_data);
+          *file_recording_ << std::to_string(entry_data);
         }
-      }
-      else if (std::holds_alternative<vector6d_t>(entry))
-      {
-        vector6d_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        for (size_t j=0; j< entry_data.size(); j++)
+        // Handle all vector types
+        else if constexpr (
+          std::is_same_v<T, vector3d_t> ||
+          std::is_same_v<T, vector6d_t> ||
+          std::is_same_v<T, vector6int32_t> ||
+          std::is_same_v<T, vector6uint32_t>
+        )
         {
-          entry_str = std::to_string(entry_data[j]);
-          *file_recording_ << entry_str;
-          if (j != entry_data.size() - 1)  // No comma at the end of line
-            *file_recording_ << ",";
+          T entry_data;
+          readData(robot_data_, variable_name, entry_data);
+          for (size_t j = 0; j < entry_data.size(); j++)
+          {
+              *file_recording_ << std::to_string(entry_data[j]);
+              if (j != entry_data.size() - 1) // No comma at the end
+                  *file_recording_ << ",";
+          }
         }
-      }
-      else if (std::holds_alternative<vector6int32_t>(entry))
-      {
-        vector6int32_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        for (size_t j=0; j< entry_data.size(); j++)
+        // Handle std::string
+        else if constexpr (std::is_same_v<T, std::string>)
         {
-          entry_str = std::to_string(entry_data[j]);
-          *file_recording_ << entry_str;
-          if (j != entry_data.size() - 1)  // No comma at the end of line
-            *file_recording_ << ",";
+            std::string entry_data;
+            readData(robot_data_, variable_name, entry_data);
+            *file_recording_ << entry_data; // No std::to_string needed
         }
-      }
-      else if (std::holds_alternative<vector6uint32_t>(entry))
-      {
-        vector6uint32_t entry_data;
-        readData(robot_data_, record_variables_[i], entry_data);
-        for (size_t j=0; j< entry_data.size(); j++)
-        {
-          entry_str = std::to_string(entry_data[j]);
-          *file_recording_ << entry_str;
-          if (j != entry_data.size() - 1)  // No comma at the end of line
-            *file_recording_ << ",";
-        }
-      }
+
+      }, entry);
+
       if (i != record_variables_.size() - 1)  // No comma at the end of line
         *file_recording_ << ",";
     }
