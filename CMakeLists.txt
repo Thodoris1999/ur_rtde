@@ -213,22 +213,11 @@ if(${CODE})
 	#target_compile_definitions(rtde PRIVATE BOOST_ASIO_NO_DEPRECATED)
 
 	if(${PYTHON_BINDINGS})
-		pybind11_add_module(rtde_control SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} ${LIB_URCL_HEADER_FILES} src/rtde_python_bindings.cpp)
-		target_include_directories(rtde_control
-				PUBLIC ${Boost_INCLUDE_DIRS}
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-				$<INSTALL_INTERFACE:include>
-				PRIVATE ${PYBIND11_INCLUDE_DIR}  # from project CMakeLists.txt
-				PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
-				PRIVATE ${PYTHON_INCLUDE_DIRS})
-		target_link_libraries(rtde_control PRIVATE
-				#${PYTHON_LIBRARIES}
-				${Boost_SYSTEM_LIBRARY}
-				${CMAKE_THREAD_LIBS_INIT})
-                target_compile_definitions(rtde_control PRIVATE rtde_EXPORTS)
+		pybind11_add_module(rtde_control SHARED src/rtde_python_bindings.cpp)
+		target_link_libraries(rtde_control PRIVATE rtde)
+        target_compile_definitions(rtde_control PRIVATE rtde_EXPORTS)
 
-		pybind11_add_module(rtde_receive SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} src/rtde_python_bindings.cpp)
+		pybind11_add_module(rtde_receive SHARED src/rtde_python_bindings.cpp)
 		target_include_directories(rtde_receive
 			PUBLIC ${Boost_INCLUDE_DIRS}
 			$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -238,7 +227,6 @@ if(${CODE})
 			PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
 			PRIVATE ${PYTHON_INCLUDE_DIRS})
 		target_link_libraries(rtde_receive PRIVATE
-				#${PYTHON_LIBRARIES}
 				${Boost_SYSTEM_LIBRARY})
                 target_compile_definitions(rtde_receive PRIVATE rtde_EXPORTS)
 
