@@ -23,8 +23,6 @@
 #define CB3_MAJOR_VERSION 3
 #define RT_PRIORITY_UNDEFINED 0
 
-const std::chrono::milliseconds READ_TIMEOUT{ 100 };
-
 // forward declarations
 namespace boost
 {
@@ -70,6 +68,8 @@ class RTDEReceiveInterface
                                             int rt_priority = RT_PRIORITY_UNDEFINED);
 
   RTDE_EXPORT virtual ~RTDEReceiveInterface();
+
+  const std::chrono::milliseconds READ_TIMEOUT{ 100 };
 
   enum SafetyStatus
   {

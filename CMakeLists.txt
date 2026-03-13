@@ -59,7 +59,7 @@ project(ur_rtde VERSION 1.6.2 LANGUAGES ${PROJECT_LANGUAGES})
 set(PROJECT_VERSION_SUFFIX "") # alpha/beta/rc, e.g. "-rc0"
 set(PROJECT_VERSION "${PROJECT_VERSION}${PROJECT_VERSION_SUFFIX}")
 set(PROJECT_AUTHOR "Anders Prier Lindvig")
-set(PROJECT_COPYRIGHT "2025")
+set(PROJECT_COPYRIGHT "2026")
 set(PROJECT_MAIL "anpl@mmmi.sdu.dk")
 
 if(${CODE})
@@ -124,9 +124,9 @@ set(LIB_SOURCE_FILES
   src/dashboard_client.cpp
   src/dashboard_enums.cpp
   src/script_client.cpp
-  src/rtde_control_interface.cpp
+  #src/rtde_control_interface.cpp
   src/rtde_receive_interface.cpp
-  src/rtde_io_interface.cpp
+  #src/rtde_io_interface.cpp
   src/rtde_log_handler.cpp
   src/robotiq_gripper.cpp)
 
@@ -137,12 +137,12 @@ set(LIB_HEADER_FILES
   include/ur_rtde/dashboard_client.h
   include/ur_rtde/robot_state.h
   include/ur_rtde/script_client.h
-  include/ur_rtde/rtde_control_interface.h
-  include/ur_rtde/rtde_control_interface_doc.h
+  #include/ur_rtde/rtde_control_interface.h
+  #include/ur_rtde/rtde_control_interface_doc.h
   include/ur_rtde/rtde_receive_interface.h
   include/ur_rtde/rtde_receive_interface_doc.h
-  include/ur_rtde/rtde_io_interface.h
-  include/ur_rtde/rtde_io_interface_doc.h
+  #include/ur_rtde/rtde_io_interface.h
+  #include/ur_rtde/rtde_io_interface_doc.h
   include/ur_rtde/robotiq_gripper.h
   include/ur_rtde/thread_utility.h)
 
@@ -179,13 +179,13 @@ if(${CODE})
   add_library(ur_rtde::rtde ALIAS rtde)
 
   if(${PYTHON_BINDINGS})
-    pybind11_add_module(rtde_control SHARED src/rtde_python_bindings.cpp)
-    target_link_libraries(rtde_control PUBLIC
-    ur_rtde::rtde
-    ${CMAKE_THREAD_LIBS_INIT}
-    ur_client_library::urcl
-    pybind11::pybind11)
-    target_compile_definitions(rtde_control PUBLIC rtde_EXPORTS)
+    # pybind11_add_module(rtde_control SHARED src/rtde_python_bindings.cpp)
+    # target_link_libraries(rtde_control PUBLIC
+    # ur_rtde::rtde
+    # ${CMAKE_THREAD_LIBS_INIT}
+    # ur_client_library::urcl
+    # pybind11::pybind11)
+    # target_compile_definitions(rtde_control PUBLIC rtde_EXPORTS)
 
     pybind11_add_module(rtde_receive SHARED src/rtde_python_bindings.cpp)
     target_link_libraries(rtde_receive PUBLIC
@@ -194,13 +194,13 @@ if(${CODE})
     pybind11::pybind11)
     target_compile_definitions(rtde_receive PUBLIC rtde_EXPORTS)
 
-    pybind11_add_module(rtde_io SHARED src/rtde_python_bindings.cpp)
-    target_link_libraries(rtde_io PUBLIC
-     rtde
-     ur_client_library::urcl
-     pybind11::pybind11
-    )
-    target_compile_definitions(rtde_io PUBLIC rtde_EXPORTS)
+    # pybind11_add_module(rtde_io SHARED src/rtde_python_bindings.cpp)
+    # target_link_libraries(rtde_io PUBLIC
+    #  rtde
+    #  ur_client_library::urcl
+    #  pybind11::pybind11
+    # )
+    # target_compile_definitions(rtde_io PUBLIC rtde_EXPORTS)
 
     pybind11_add_module(script_client SHARED src/rtde_python_bindings.cpp)
     target_link_libraries(script_client PUBLIC
@@ -220,41 +220,41 @@ if(${CODE})
   endif()
 
   if(${EXAMPLES})
-    add_executable(servoj_example examples/cpp/servoj_example.cpp)
-    target_link_libraries(servoj_example PRIVATE ur_rtde::rtde)
+    # add_executable(servoj_example examples/cpp/servoj_example.cpp)
+    # target_link_libraries(servoj_example PRIVATE ur_rtde::rtde)
 
-    add_executable(forcemode_example examples/cpp/forcemode_example.cpp)
-    target_link_libraries(forcemode_example PRIVATE ur_rtde::rtde)
+    # add_executable(forcemode_example examples/cpp/forcemode_example.cpp)
+    # target_link_libraries(forcemode_example PRIVATE ur_rtde::rtde)
 
-    add_executable(speedj_example examples/cpp/speedj_example.cpp)
-    target_link_libraries(speedj_example PRIVATE ur_rtde::rtde)
+    # add_executable(speedj_example examples/cpp/speedj_example.cpp)
+    # target_link_libraries(speedj_example PRIVATE ur_rtde::rtde)
 
-    add_executable(movej_path_with_blend_example examples/cpp/movej_path_with_blend_example.cpp)
-    target_link_libraries(movej_path_with_blend_example ur_rtde::rtde)
+    # add_executable(movej_path_with_blend_example examples/cpp/movej_path_with_blend_example.cpp)
+    # target_link_libraries(movej_path_with_blend_example ur_rtde::rtde)
 
-    add_executable(io_example examples/cpp/io_example.cpp)
-    target_link_libraries(io_example PRIVATE ur_rtde::rtde)
+    # add_executable(io_example examples/cpp/io_example.cpp)
+    # target_link_libraries(io_example PRIVATE ur_rtde::rtde)
 
-    add_executable(move_async_example examples/cpp/move_async_example.cpp)
-    target_link_libraries(move_async_example PRIVATE ur_rtde::rtde)
+    # add_executable(move_async_example examples/cpp/move_async_example.cpp)
+    # target_link_libraries(move_async_example PRIVATE ur_rtde::rtde)
 
-    add_executable(move_path_async_example examples/cpp/move_path_async_example.cpp)
-    target_link_libraries(move_path_async_example PRIVATE ur_rtde::rtde)
+    # add_executable(move_path_async_example examples/cpp/move_path_async_example.cpp)
+    # target_link_libraries(move_path_async_example PRIVATE ur_rtde::rtde)
 
-    add_executable(robotiq_gripper_example examples/cpp/robotiq_gripper_example.cpp)
-    target_link_libraries(robotiq_gripper_example PRIVATE ur_rtde::rtde)
+    # add_executable(robotiq_gripper_example examples/cpp/robotiq_gripper_example.cpp)
+    # target_link_libraries(robotiq_gripper_example PRIVATE ur_rtde::rtde)
 
-    add_executable(move_until_contact_example examples/cpp/move_until_contact.cpp)
-    target_link_libraries(move_until_contact_example PRIVATE ur_rtde::rtde)
+    # add_executable(move_until_contact_example examples/cpp/move_until_contact.cpp)
+    # target_link_libraries(move_until_contact_example PRIVATE ur_rtde::rtde)
 
     add_executable(record_data_example examples/cpp/record_data_example.cpp)
     target_link_libraries(record_data_example PRIVATE ur_rtde::rtde)
 
-    add_executable(realtime_control_example examples/cpp/realtime_control_example.cpp)
-    target_link_libraries(realtime_control_example PRIVATE ur_rtde::rtde)
+    # add_executable(realtime_control_example examples/cpp/realtime_control_example.cpp)
+    # target_link_libraries(realtime_control_example PRIVATE ur_rtde::rtde)
 
-    add_executable(contact_detection_example examples/cpp/contact_detection_example.cpp)
-    target_link_libraries(contact_detection_example PRIVATE ur_rtde::rtde)
+    # add_executable(contact_detection_example examples/cpp/contact_detection_example.cpp)
+    # target_link_libraries(contact_detection_example PRIVATE ur_rtde::rtde)
 
     if (UNIX)
       find_package(Curses)
@@ -269,7 +269,8 @@ if(${CODE})
       endif()
     endif (UNIX)
 
-    set_target_properties(servoj_example forcemode_example speedj_example movej_path_with_blend_example io_example move_async_example move_path_async_example robotiq_gripper_example move_until_contact_example record_data_example realtime_control_example contact_detection_example
+    #set_target_properties(servoj_example forcemode_example speedj_example movej_path_with_blend_example io_example move_async_example move_path_async_example robotiq_gripper_example move_until_contact_example record_data_example realtime_control_example contact_detection_example
+    set_target_properties(record_data_example 
     PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/bin"
     )
@@ -278,17 +279,17 @@ if(${CODE})
   generate_export_header(rtde EXPORT_FILE_NAME ${CMAKE_CURRENT_SOURCE_DIR}/include/ur_rtde/rtde_export.h)
 
   if(${EXAMPLES})
-    add_executable(ur_rtde::servoj_example ALIAS servoj_example)
-    add_executable(ur_rtde::forcemode_example ALIAS forcemode_example)
-    add_executable(ur_rtde::speedj_example ALIAS speedj_example)
-    add_executable(ur_rtde::movej_path_with_blend_example ALIAS movej_path_with_blend_example)
-    add_executable(ur_rtde::io_example ALIAS io_example)
-    add_executable(ur_rtde::move_async_example ALIAS move_async_example)
-    add_executable(ur_rtde::move_path_async_example ALIAS move_path_async_example)
-    add_executable(ur_rtde::robotiq_gripper_example ALIAS robotiq_gripper_example)
-    add_executable(ur_rtde::move_until_contact_example ALIAS move_until_contact_example)
+    # add_executable(ur_rtde::servoj_example ALIAS servoj_example)
+    # add_executable(ur_rtde::forcemode_example ALIAS forcemode_example)
+    # add_executable(ur_rtde::speedj_example ALIAS speedj_example)
+    # add_executable(ur_rtde::movej_path_with_blend_example ALIAS movej_path_with_blend_example)
+    # add_executable(ur_rtde::io_example ALIAS io_example)
+    # add_executable(ur_rtde::move_async_example ALIAS move_async_example)
+    # add_executable(ur_rtde::move_path_async_example ALIAS move_path_async_example)
+    # add_executable(ur_rtde::robotiq_gripper_example ALIAS robotiq_gripper_example)
+    # add_executable(ur_rtde::move_until_contact_example ALIAS move_until_contact_example)
     add_executable(ur_rtde::record_data_example ALIAS record_data_example)
-    add_executable(ur_rtde::realtime_control_example ALIAS realtime_control_example)
+    # add_executable(ur_rtde::realtime_control_example ALIAS realtime_control_example)
   endif()
 
   if (CMAKE_COMPILER_IS_GNUCXX)
@@ -316,7 +317,8 @@ if(${CODE})
    INCLUDES DESTINATION ${INCLUDE_INSTALL_DIR}
    )
   if(${PYTHON_BINDINGS})
-    install(TARGETS rtde_control rtde_receive rtde_io dashboard_client script_client
+    #install(TARGETS rtde_control rtde_receive rtde_io dashboard_client script_client
+    install(TARGETS rtde_receive
     DESTINATION ${PYTHON_SITE_PACKAGES}
     COMPONENT ur_rtde-python)
   endif()

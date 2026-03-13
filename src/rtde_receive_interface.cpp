@@ -494,7 +494,7 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
 
   // Setup output recipes
   setupRecipes();
-  const std::vector<std::string> input_recipes_ = {""};
+  const std::vector<std::string> input_recipes_ = {};
   rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname_, notifier_, variables_, input_recipes_);
   const unsigned long max_connection_attempts = 3;
   const std::chrono::milliseconds reconnection_timeout(2000);
@@ -512,10 +512,10 @@ RTDEReceiveInterface::RTDEReceiveInterface(std::string hostname, double frequenc
   rtde_->start();
 
   urcl::setLogLevel(urcl::LogLevel::INFO);
-  std::unique_ptr<urcl::rtde_interface::DataPackage> data_pkg = rtde_->getDataPackage(READ_TIMEOUT);
-  if (data_pkg)
+  rtde_interface::DataPackage data_pkg(rtde_->getOutputRecipe());
+  if (rtde_->getDataPackage(data_pkg, READ_TIMEOUT))
   {
-    robot_data_ = std::move(data_pkg);
+    robot_data_ = std::make_shared<rtde_interface::DataPackage>(data_pkg);
   }
 
   // Start executing receiveCallback
