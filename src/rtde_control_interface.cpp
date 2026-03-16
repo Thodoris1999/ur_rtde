@@ -2070,7 +2070,7 @@ bool RTDEControlInterface::setExternalForceTorque(const std::vector<double> &ext
   {
     RTDE::RobotCommand robot_cmd;
     robot_cmd.type_ = RTDE::RobotCommand::Type::SET_EXTERNAL_FORCE_TORQUE;
-    robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_22;
+    robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_24;
     robot_cmd.val_ = external_force_torque;
     return sendCommand(robot_cmd);
   }
