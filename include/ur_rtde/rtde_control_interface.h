@@ -714,6 +714,12 @@ class RTDEControlInterface
   RTDE_EXPORT bool setTcp(const std::vector<double> &tcp_offset);
 
   /**
+   * @brief Set the tool voltage
+   * @param voltage The voltage to output from the tool. Can be 0V, 12V, 24V
+   */
+  RTDE_EXPORT bool setToolVoltage(std::uint32_t voltage);
+
+  /**
    * @brief Calculate the inverse kinematic transformation (tool space -> jointspace). If qnear is defined, the
    * solution closest to qnear is returned.Otherwise, the solution closest to the current joint positions is returned.
    * If no tcp is provided the currently active tcp of the controller will be used.

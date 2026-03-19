@@ -1245,6 +1245,11 @@ $5.23         write_output_float_reg(44, jacobian_time_derivative[2, 5])
 $5.23         write_output_float_reg(45, jacobian_time_derivative[3, 5])
 $5.23         write_output_float_reg(46, jacobian_time_derivative[4, 5])
 $5.23         write_output_float_reg(47, jacobian_time_derivative[5, 5])
+        elif cmd == 72:
+            textmsg("set_tool_voltage")
+            tool_voltage = read_input_integer_reg(1)
+            set_tool_voltage(tool_voltage)
+            textmsg("set_tool_voltage done")
         elif cmd == 254: # internal command
               textmsg("cmd == 254 - contact detected")
 $5.4          stop_async_move()

@@ -293,6 +293,13 @@ void RTDE::send(const RobotCommand &robot_cmd)
                       std::make_move_iterator(include_rotors_inertia_packed.end()));
   }
 
+  if (robot_cmd.type_ == RobotCommand::SET_TOOL_VOLTAGE)
+  {
+    std::vector<char> tool_voltage_packed = RTDEUtility::packUInt32(robot_cmd.tool_voltage_);
+    cmd_packed.insert(cmd_packed.end(), std::make_move_iterator(tool_voltage_packed.begin()),
+                      std::make_move_iterator(tool_voltage_packed.end()));
+  }
+
   cmd_packed.insert(cmd_packed.begin(), robot_cmd.recipe_id_);
   std::string sent(cmd_packed.begin(), cmd_packed.end());
 

@@ -770,7 +770,12 @@ bool RTDEControlInterface::setupRecipes(const double &frequency)
 
   rtde_->sendInputSetup(get_jacobian_time_derivative);
 
-  // Recipe 23 - external_force_torque should be last because its optional depending on flags
+  // Recipe 23
+  std::vector<std::string> set_tool_voltage_input = {inIntReg(0), inIntReg(1)};
+
+  rtde_->sendInputSetup(set_tool_voltage_input);
+
+  // Recipe 24 - external_force_torque should be last because its optional depending on flags
   if (!no_ext_ft_)
   {
     std::vector<std::string> external_ft_input = {inIntReg(0), "external_force_torque"};
@@ -2065,7 +2070,7 @@ bool RTDEControlInterface::setExternalForceTorque(const std::vector<double> &ext
   {
     RTDE::RobotCommand robot_cmd;
     robot_cmd.type_ = RTDE::RobotCommand::Type::SET_EXTERNAL_FORCE_TORQUE;
-    robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_21;
+    robot_cmd.recipe_id_ = RTDE::RobotCommand::Recipe::RECIPE_24;
     robot_cmd.val_ = external_force_torque;
     return sendCommand(robot_cmd);
   }
@@ -2440,6 +2445,21 @@ std::vector<double> RTDEControlInterface::getJacobianTimeDerivative(const std::v
   {
     throw std::runtime_error("getJacobianTimeDerivative() function did not succeed!");
   }
+}
+
+bool RTDEControlInterface::setToolVoltage(std::uint32_t voltage)
+{
+  // Voltage must be 0V, 12V or 24V, otherwise the script will crash
+  if (voltage != 0 && voltage != 12 && voltage != 24)
+  {
+    throw std::runtime_error("tool voltage must be one of 0V, 12V, 24V");
+  }
+
+  RTDE::RobotCommand robot_cmd;
+  robot_cmd.type_ = RTDE::RobotCommand::Type::SET_TOOL_VOLTAGE;
+  robot_cmd.recipe_id_ = RTDE::RobotCommand::RECIPE_23;
+  robot_cmd.tool_voltage_ = voltage;
+  return sendCommand(robot_cmd);
 }
 
 void RTDEControlInterface::unlockProtectiveStop()

@@ -114,6 +114,7 @@ class RTDE
       GET_TARGET_JOINT_ACCELERATIONS = 69,
       GET_JACOBIAN = 70,
       GET_JACOBIAN_TIME_DERIVATIVE = 71,
+      SET_TOOL_VOLTAGE = 72,
       WATCHDOG = 99,
       STOP_SCRIPT = 255
     };
@@ -142,7 +143,8 @@ class RTDE
       RECIPE_20 = 20,
       RECIPE_21 = 21,
       RECIPE_22 = 22,
-      RECIPE_23 = 23
+      RECIPE_23 = 23,
+      RECIPE_24 = 24
     };
 
     RobotCommand() : type_(NO_CMD), recipe_id_(1)
@@ -174,6 +176,7 @@ class RTDE
     std::int32_t speed_slider_mask_;
     double speed_slider_fraction_;
     std::uint32_t steps_;
+    std::uint32_t tool_voltage_;
   };
 
   enum RTDECommand
