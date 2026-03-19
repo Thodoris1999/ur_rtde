@@ -62,7 +62,38 @@ void RTDE::connect()
   {
     buffer_.clear();  // ensure empty state in case of reconnect
     socket_.reset(new boost::asio::ip::tcp::socket(io_context_));
-    socket_->open(boost::asio::ip::tcp::v4());
+    resolver_ = std::make_shared<boost::asio::ip::tcp::resolver>(io_context_);
+    
+    if (verbose_)
+      std::cout << "Resolving " << hostname_ << ":" << port_ << "..." << std::endl;
+    
+    auto endpoints = resolver_->resolve(hostname_, std::to_string(port_));
+    
+    if (verbose_)
+    {
+      std::cout << "Resolved endpoints:" << std::endl;
+      for (auto it = endpoints.begin(); it != endpoints.end(); ++it)
+      {
+        std::cout << "  - " << it->endpoint() << std::endl;
+      }
+    }
+    
+    boost::system::error_code ec;
+    auto connected_iter = boost::asio::connect(*socket_, endpoints.begin(), endpoints.end(), ec);
+    
+    if (ec)
+    {
+      std::cerr << ec.message() << " [" << ec.category().name() << ":" << ec.value() 
+                << " at " << __FILE__ << ":" << __LINE__ << " in function '" << __func__ << "']" << std::endl;
+      std::string error_msg =
+          "Error: Could not connect to: " + hostname_ + " at " + std::to_string(port_) + ", verify the IP";
+      throw std::runtime_error(error_msg);
+    }
+    
+    if (verbose_ && connected_iter != endpoints.end())
+      std::cout << "Connected to: " << connected_iter->endpoint() << std::endl;
+    
+    // Set socket options after successful connection
     boost::asio::ip::tcp::no_delay no_delay_option(true);
     boost::asio::socket_base::reuse_address sol_reuse_option(true);
     socket_->set_option(no_delay_option);
@@ -71,8 +102,6 @@ void RTDE::connect()
     boost::asio::detail::socket_option::boolean<IPPROTO_TCP, TCP_QUICKACK> quickack(true);
     socket_->set_option(quickack);
 #endif
-    resolver_ = std::make_shared<boost::asio::ip::tcp::resolver>(io_context_);
-    boost::asio::connect(*socket_, resolver_->resolve(hostname_, std::to_string(port_)));
     conn_state_ = ConnectionState::CONNECTED;
     if (verbose_)
       std::cout << "Connected successfully to: " << hostname_ << " at " << port_ << std::endl;
