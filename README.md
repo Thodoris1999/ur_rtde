@@ -87,7 +87,7 @@ If you only want to the use the Python interface, you can install ur_rtde throug
 
 ### Dependencies ###
 *  [Boost](https://www.boost.org/)
-*  [pybind11](https://github.com/pybind/pybind11) (Optional)
+*  [nanobind](https://github.com/wjakob/nanobind) (Optional, for Python bindings)
 
 ### Compatible Robots ###
 

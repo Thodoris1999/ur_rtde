@@ -41,7 +41,7 @@ Currently tested on:
 
 .. note::
     The ur_rtde should be compatible with Windows 10. However it has currently only
-    been tested without python bindings. pybind11 supports
+    been tested without python bindings. nanobind supports
     *Microsoft Visual Studio 2015 Update 3 or newer* on Windows.
 
 
@@ -54,16 +54,11 @@ This section describes how to build ur_rtde from source on different platforms. 
   :target: https://www.boost.org/
   :alt: Boost
 
-.. image:: ../_static/pybind11-logo.png
-  :width: 100
-  :target: https://github.com/pybind/pybind11
-  :alt: pybind11
-
 * `Boost <https://www.boost.org/>`_
-* `pybind11 <https://github.com/pybind/pybind11>`_
+* `nanobind <https://github.com/wjakob/nanobind>`_
 
 .. note::
-   The pybind11 dependency is optional and are only required if ur_rtde are to be used with Python. The ur_rtde library
+     The nanobind dependency is optional and are only required if ur_rtde are to be used with Python. The ur_rtde library
    depends on Boost for networking and threading.
 
 Linux (Ubuntu) and macOS
@@ -83,12 +78,11 @@ On macOS you can install Boost with:
 
    brew install boost
 
-*Optionally* if you want to use ur_rtde with Python make sure pybind11 is checked out from
-the submodule before attempting to build using:
+*Optionally* if you want to use ur_rtde with Python install nanobind into the build environment before attempting to build using:
 
 .. code-block:: shell
 
-   git submodule update --init --recursive
+    python -m pip install nanobind
 
 Build
 ~~~~~
@@ -97,7 +91,6 @@ Build
 
     git clone https://gitlab.com/sdurobotics/ur_rtde.git
     cd ur_rtde
-    git submodule update --init --recursive
     mkdir build
     cd build
     cmake ..
@@ -109,8 +102,8 @@ Build
    :language: bash
 
 .. note::
-    If you want Python 2.x support you must use :bash:`cmake -DPYBIND11_PYTHON_VERSION=2.x ..` in this step, since the
-    default interpreter is Python3. If you do not want to use Python at all, please
+    If you want to build the Python bindings, make sure the selected Python environment has nanobind installed.
+    If you do not want to use Python at all, please
     use :bash:`cmake -DPYTHON_BINDINGS:BOOL=OFF ..`
 
 .. tip::
@@ -136,12 +129,11 @@ https://sourceforge.net/projects/boost/files/boost-binaries/
 Depending on your setup it may be required to add the Boost library path
 to the system environment variables.
 
-*Optionally* if you want to use ur_rtde with Python make sure pybind11 is checked out from
-the submodule before attempting to build using:
+*Optionally* if you want to use ur_rtde with Python install nanobind into the selected Python environment before attempting to build using:
 
 .. code-block:: shell
 
-   git submodule update --init --recursive
+    python -m pip install nanobind
 .. code-block:: shell
 
     git clone https://gitlab.com/sdurobotics/ur_rtde.git

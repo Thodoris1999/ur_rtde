@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.11)
+cmake_minimum_required(VERSION 3.15)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 if (POLICY CMP0074)
 	cmake_policy(SET CMP0074 NEW)
@@ -35,7 +35,11 @@ unset(PROJECT_LANGUAGES)
 
 if(${CODE})
 	set(PROJECT_LANGUAGES ${PROJECT_LANGUAGES} C CXX)
-	set(CMAKE_CXX_STANDARD 11)
+	if(PYTHON_BINDINGS)
+		set(CMAKE_CXX_STANDARD 17)
+	else()
+		set(CMAKE_CXX_STANDARD 11)
+	endif()
 	set(CMAKE_CXX_STANDARD_REQUIRED ON)
 	set(CMAKE_CXX_EXTENSIONS OFF)
 
@@ -77,40 +81,6 @@ if(${CODE})
 	endif()
 	find_package(Boost REQUIRED COMPONENTS system thread program_options)
 	find_package(Threads)
-
-	if(${PYTHON_BINDINGS})
-		# This is required to find python site-packages for installation of ur_rtde python bindings.
-		if(NOT PYBIND11_PYTHON_VERSION)
-			set(PYBIND11_PYTHON_VERSION "" CACHE STRING "Python version to use for compiling modules")
-		endif()
-		set(Python_ADDITIONAL_VERSIONS 3.11 3.10 3.9 3.8 3.7 3.6 3.5 3.4)
-		find_package(PythonLibsNew ${PYBIND11_PYTHON_VERSION} REQUIRED)
-
-		if(${CMAKE_VERSION} VERSION_LESS 3.11)
-			# pybind11 must be found from submodule
-			add_subdirectory(pybind11)
-		else()
-			# Get pybind11 with FetchContent
-			include(FetchContent)
-
-			FetchContent_Declare(
-					pybind11-src
-					GIT_REPOSITORY https://github.com/pybind/pybind11.git
-					GIT_TAG        v2.13.6
-			)
-			if(${CMAKE_VERSION} VERSION_LESS 3.14)
-				macro(FetchContent_MakeAvailable NAME)
-					FetchContent_GetProperties(${NAME})
-					if(NOT ${NAME}_POPULATED)
-						FetchContent_Populate(${NAME})
-						add_subdirectory(${${NAME}_SOURCE_DIR} ${${NAME}_BINARY_DIR})
-					endif()
-				endmacro()
-			endif()
-			FetchContent_MakeAvailable(pybind11-src)
-		endif()
-
-	endif()
 endif()
 
 if(DEFINED WIN32)
@@ -214,83 +184,7 @@ if(${CODE})
 	#target_compile_definitions(rtde PRIVATE BOOST_ASIO_NO_DEPRECATED)
 
 	if(${PYTHON_BINDINGS})
-		pybind11_add_module(rtde_control SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} ${LIB_URCL_HEADER_FILES} src/rtde_python_bindings.cpp)
-		target_include_directories(rtde_control
-				PUBLIC ${Boost_INCLUDE_DIRS}
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-				$<INSTALL_INTERFACE:include>
-				PRIVATE ${PYBIND11_INCLUDE_DIR}  # from project CMakeLists.txt
-				PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
-				PRIVATE ${PYTHON_INCLUDE_DIRS})
-		target_link_libraries(rtde_control PRIVATE
-				#${PYTHON_LIBRARIES}
-				${Boost_SYSTEM_LIBRARY}
-				${Boost_THREAD_LIBRARY}
-				${CMAKE_THREAD_LIBS_INIT})
-                target_compile_definitions(rtde_control PRIVATE rtde_EXPORTS)
-
-		pybind11_add_module(rtde_receive SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} src/rtde_python_bindings.cpp)
-		target_include_directories(rtde_receive
-			PUBLIC ${Boost_INCLUDE_DIRS}
-			$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-			$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-			$<INSTALL_INTERFACE:include>
-			PRIVATE ${PYBIND11_INCLUDE_DIR}  # from project CMakeLists.txt
-			PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
-			PRIVATE ${PYTHON_INCLUDE_DIRS})
-		target_link_libraries(rtde_receive PRIVATE
-				#${PYTHON_LIBRARIES}
-				${Boost_SYSTEM_LIBRARY}
-				${Boost_THREAD_LIBRARY})
-                target_compile_definitions(rtde_receive PRIVATE rtde_EXPORTS)
-
-		pybind11_add_module(rtde_io SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} src/rtde_python_bindings.cpp)
-		target_include_directories(rtde_io
-				PUBLIC ${Boost_INCLUDE_DIRS}
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-				$<INSTALL_INTERFACE:include>
-				PRIVATE ${PYBIND11_INCLUDE_DIR}  # from project CMakeLists.txt
-				PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
-				PRIVATE ${PYTHON_INCLUDE_DIRS})
-		target_link_libraries(rtde_io PRIVATE
-				#${PYTHON_LIBRARIES}
-				${Boost_SYSTEM_LIBRARY}
-				${Boost_THREAD_LIBRARY})
-		target_compile_definitions(rtde_io PRIVATE rtde_EXPORTS)
-
-		pybind11_add_module(script_client SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} src/rtde_python_bindings.cpp)
-		target_include_directories(script_client
-				PUBLIC ${Boost_INCLUDE_DIRS}
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-				$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-				$<INSTALL_INTERFACE:include>
-				PRIVATE ${PYBIND11_INCLUDE_DIR}  # from project CMakeLists.txt
-				PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
-				PRIVATE ${PYTHON_INCLUDE_DIRS})
-			target_link_libraries(script_client PRIVATE
-				#${PYTHON_LIBRARIES}
-				${Boost_SYSTEM_LIBRARY}
-				${Boost_THREAD_LIBRARY})
-			target_compile_definitions(script_client PRIVATE rtde_EXPORTS)
-
-
-		pybind11_add_module(dashboard_client SHARED ${LIB_SOURCE_FILES} ${LIB_HEADER_FILES} src/rtde_python_bindings.cpp)
-		target_include_directories(dashboard_client
-			PUBLIC ${Boost_INCLUDE_DIRS}
-			$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-			$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
-			$<INSTALL_INTERFACE:include>
-			PRIVATE ${PYBIND11_INCLUDE_DIR}  # from project CMakeLists.txt
-			PRIVATE ${pybind11_INCLUDE_DIR}  # from pybind11Config
-			PRIVATE ${PYTHON_INCLUDE_DIRS})
-		target_link_libraries(dashboard_client PRIVATE
-			#${PYTHON_LIBRARIES}
-			${Boost_SYSTEM_LIBRARY}
-			${Boost_THREAD_LIBRARY})
-		target_compile_definitions(dashboard_client PRIVATE rtde_EXPORTS)
-
+		add_subdirectory(python)
 	endif()
 
 	if(${EXAMPLES})
@@ -404,11 +298,6 @@ if(${CODE})
 			RUNTIME DESTINATION ${BIN_INSTALL_DIR} COMPONENT ur_rtde_lib
 			INCLUDES DESTINATION ${INCLUDE_INSTALL_DIR}
 			)
-	if(${PYTHON_BINDINGS})
-		install(TARGETS rtde_control rtde_receive rtde_io dashboard_client script_client
-				DESTINATION ${PYTHON_SITE_PACKAGES}
-				COMPONENT ur_rtde-python)
-	endif()
 
 	# Install ur_rtde headers
 	install(

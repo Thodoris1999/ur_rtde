@@ -14,21 +14,12 @@ with open("README.md", "r") as fh:
 
 class CMakeExtension(Extension):
     def __init__(self, name, sourcedir=''):
-        if platform.system() == "Windows" or platform.system() == "darwin":
-            Extension.__init__(self, name, sources=[], include_dirs=[
-                # Path to pybind11 headers
-                get_pybind_include(),
-                get_pybind_include(user=True)])
-        else:
-            Extension.__init__(self, name, sources=[])
+        Extension.__init__(self, name, sources=[])
 
         self.sourcedir = os.path.abspath(sourcedir)
 
 class CMakeBuild(build_ext):
     def run(self):
-        if path.exists('.git'):
-            subprocess.check_call(['git', 'submodule', 'update', '--init', '--recursive'])
-
         try:
             out = subprocess.check_output(['cmake', '--version'])
         except OSError:
@@ -62,7 +53,8 @@ class CMakeBuild(build_ext):
     def build_extension(self, ext):
         extdir = os.path.abspath(os.path.dirname(self.get_ext_fullpath(ext.name)))
         cmake_args = ['-DCMAKE_LIBRARY_OUTPUT_DIRECTORY=' + extdir,
-                      '-DPYTHON_EXECUTABLE=' + sys.executable]
+                      '-DPython_EXECUTABLE=' + sys.executable,
+                      '-Dnanobind_DIR=' + self.get_nanobind_cmake_dir()]
 
         cfg = 'Debug' if self.debug else 'Release'
         build_args = ['--config', cfg]
@@ -88,18 +80,12 @@ class CMakeBuild(build_ext):
         subprocess.check_call(['cmake', ext.sourcedir] + cmake_args, cwd=self.build_temp, env=env)
         subprocess.check_call(['cmake', '--build', '.'] + build_args, cwd=self.build_temp)
 
-class get_pybind_include(object):
-    """Helper class to determine the pybind11 include path
-    The purpose of this class is to postpone importing pybind11
-    until it is actually installed, so that the ``get_include()``
-    method can be invoked. """
-
-    def __init__(self, user=False):
-        self.user = user
-
-    def __str__(self):
-        import pybind11
-        return pybind11.get_include(self.user)
+    @staticmethod
+    def get_nanobind_cmake_dir():
+        return subprocess.check_output(
+            [sys.executable, '-m', 'nanobind', '--cmake_dir'],
+            text=True,
+        ).strip()
 
 
 setup(
@@ -113,7 +99,7 @@ setup(
     ext_modules=[CMakeExtension('ur_rtde')],
     cmdclass=dict(build_ext=CMakeBuild),
     zip_safe=False,
-    setup_requires=['setuptools_scm', 'pybind11>=2.5.0'],
+    setup_requires=['setuptools_scm', 'cmake>=3.15', 'nanobind>=2.4'],
     options={'build': {'build_base': 'build-setuptools'}},
     url="https://gitlab.com/sdurobotics/ur_rtde",
     classifiers=[

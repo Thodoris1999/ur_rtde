@@ -6,6 +6,7 @@ bin
 .idea
 .vscode
 .eggs
+.venv
 include/ur_rtde/rtde_control_script.h
 include/ur_rtde/rtde_export.h
 debian/.debhelper
@@ -18,7 +19,7 @@ debian/librtde.debhelper.log
 debian/librtde-dev
 debian/librtde-dev.substvars
 debian/librtde-dev.debhelper.log
-debian/files
+debian/files                                                                                                                                                                                                                           
 debian/debhelper-build-stamp
 debian/tmp
 CMakeSettings.json
@@ -26,3 +27,5 @@ CMakeSettings.json
 # python build files
 build-setuptools
 src/ur_rtde.egg-info
+
+src/*.so*
