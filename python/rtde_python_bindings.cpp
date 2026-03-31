@@ -1,7 +1,13 @@
-#include <pybind11/functional.h>
-#include <pybind11/pybind11.h>
-#include <pybind11/stl.h>
-#include <pybind11/chrono.h>
+#include <nanobind/nanobind.h>
+#include <nanobind/stl/chrono.h>
+#include <nanobind/stl/function.h>
+#include <nanobind/stl/string.h>
+#include <nanobind/stl/vector.h>
+
+#ifdef RESTRICTED
+#undef RESTRICTED
+#endif
+
 #include <ur_rtde/dashboard_client.h>
 #include <ur_rtde/rtde_control_interface.h>
 #include <ur_rtde/rtde_control_interface_doc.h>
@@ -11,12 +17,12 @@
 #include <ur_rtde/rtde_receive_interface_doc.h>
 #include <ur_rtde/script_client.h>
 
-namespace py = pybind11;
+namespace py = nanobind;
 using namespace ur_rtde;
 
 namespace rtde_control
 {
-PYBIND11_MODULE(rtde_control, m)
+NB_MODULE(rtde_control, m)
 {
   m.doc() = "RTDE Control Interface";
 
@@ -58,7 +64,7 @@ PYBIND11_MODULE(rtde_control, m)
 
 
   py::class_<RTDEControlInterface> control(m, "RTDEControlInterface");
-  py::enum_<RTDEControlInterface::Flags>(control, "Flags", py::arithmetic())
+     py::enum_<RTDEControlInterface::Flags>(control, "Flags", py::is_arithmetic(), py::is_flag())
       .value("FLAG_UPLOAD_SCRIPT", RTDEControlInterface::Flags::FLAG_UPLOAD_SCRIPT)
       .value("FLAG_USE_EXT_UR_CAP", RTDEControlInterface::Flags::FLAG_USE_EXT_UR_CAP)
       .value("FLAG_VERBOSE", RTDEControlInterface::Flags::FLAG_VERBOSE)
@@ -259,7 +265,7 @@ PYBIND11_MODULE(rtde_control, m)
 
 namespace rtde_receive
 {
-PYBIND11_MODULE(rtde_receive, m)
+NB_MODULE(rtde_receive, m)
 {
   m.doc() = "RTDE Receive Interface";
   py::class_<RTDEReceiveInterface>(m, "RTDEReceiveInterface")
@@ -384,7 +390,7 @@ PYBIND11_MODULE(rtde_receive, m)
 
 namespace rtde_io
 {
-PYBIND11_MODULE(rtde_io, m)
+NB_MODULE(rtde_io, m)
 {
   m.doc() = "RTDE IO Interface";
   py::class_<RTDEIOInterface>(m, "RTDEIOInterface")
@@ -419,7 +425,7 @@ PYBIND11_MODULE(rtde_io, m)
 
 namespace script_client
 {
-PYBIND11_MODULE(script_client, m)
+NB_MODULE(script_client, m)
 {
   m.doc() = "Script Client";
   py::class_<ScriptClient>(m, "ScriptClient")
@@ -443,7 +449,7 @@ PYBIND11_MODULE(script_client, m)
 
 namespace dashboard_client
 {
-PYBIND11_MODULE(dashboard_client, m)
+NB_MODULE(dashboard_client, m)
 {
   m.doc() = "Dashboard Client";
   py::class_<DashboardClient>(m, "DashboardClient")
