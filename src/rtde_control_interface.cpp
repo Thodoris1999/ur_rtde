@@ -1,5 +1,6 @@
 #include <ur_client_library/control/script_sender.h>
 #include <ur_client_library/rtde/rtde_client.h>
+#include <ur_client_library/rtde/data_package.h>
 #include <ur_rtde/dashboard_client.h>
 #include <ur_rtde/robot_state.h>
 #include <ur_rtde/rtde_control_interface.h>
@@ -12,6 +13,8 @@
 #include <functional>
 #include <iostream>
 #include <thread>
+
+using namespace urcl;
 
 namespace ur_rtde
 {
@@ -64,7 +67,7 @@ RTDEControlInterface::RTDEControlInterface(std::string hostname, double frequenc
   // Setup the output recipes
   setupOutputRecipes();
 
-  const std::vector<std::string> input_recipes_ = {""};
+  const std::vector<std::string> input_recipes_ = {};
   rtde_ = std::make_shared<urcl::rtde_interface::RTDEClient>(hostname_, notifier_, output_variables_, input_variables_);
 
   // Setup the input recipes
@@ -801,6 +804,9 @@ bool RTDEControlInterface::moveJ(const std::vector<double> &q, double speed, dou
 {
   verifyValueIsWithin(speed, UR_JOINT_VELOCITY_MIN, UR_JOINT_VELOCITY_MAX);
   verifyValueIsWithin(acceleration, UR_JOINT_ACCELERATION_MIN, UR_JOINT_ACCELERATION_MAX);
+  
+  // Create data pkg
+  rtde_interface::DataPackage data_package(input_recipes_);
 
   RTDE::RobotCommand robot_cmd;
   robot_cmd.type_ = RTDE::RobotCommand::Type::MOVEJ;
