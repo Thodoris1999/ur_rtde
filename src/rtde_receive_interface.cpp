@@ -155,6 +155,8 @@ bool RTDEReceiveInterface::setupRecipes(const double& frequency)
                   "standard_analog_input1",
                   "standard_analog_output0",
                   "standard_analog_output1",
+                  "tool_analog_input0",
+                  "tool_analog_input1",
                   "robot_status_bits",
                   "safety_status_bits"};
 
@@ -756,6 +758,24 @@ double RTDEReceiveInterface::getStandardAnalogOutput1()
     return standard_analog_output1;
   else
     throw std::runtime_error("unable to get state data for specified key: standard_analog_output_1");
+}
+
+double RTDEReceiveInterface::getToolAnalogInput0()
+{
+  double tool_analog_input0;
+  if (robot_state_->getStateData("tool_analog_input0", tool_analog_input0))
+    return tool_analog_input0;
+  else
+    throw std::runtime_error("unable to get state data for specified key: tool_analog_input0");
+}
+
+double RTDEReceiveInterface::getToolAnalogInput1()
+{
+  double tool_analog_input1;
+  if (robot_state_->getStateData("tool_analog_input1", tool_analog_input1))
+    return tool_analog_input1;
+  else
+    throw std::runtime_error("unable to get state data for specified key: tool_analog_input1");
 }
 
 double RTDEReceiveInterface::getPayload()

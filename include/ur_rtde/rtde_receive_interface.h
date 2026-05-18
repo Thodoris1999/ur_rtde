@@ -410,6 +410,16 @@ class RTDEReceiveInterface
    * @returns Standard analog output 1 [A or V]
    */
   RTDE_EXPORT double getStandardAnalogOutput1();
+    
+  /**
+   * @returns Standard analog output 1 [A or V]
+   */
+  RTDE_EXPORT double getToolAnalogInput0();
+    
+  /**
+   * @returns Standard analog output 1 [A or V]
+   */
+  RTDE_EXPORT double getToolAnalogInput1();
 
   /**
    * @returns a bool indicating if the robot is in 'Protective stop'

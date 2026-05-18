@@ -341,6 +341,8 @@ PYBIND11_MODULE(rtde_receive, m)
       .def("getActualDigitalOutputBits", &RTDEReceiveInterface::getActualDigitalOutputBits,
            DOC(ur_rtde, RTDEReceiveInterface, getActualDigitalOutputBits), py::call_guard<py::gil_scoped_release>())
       .def("getDigitalOutState", &RTDEReceiveInterface::getDigitalOutState, py::call_guard<py::gil_scoped_release>())
+      .def("getToolAnalogInput0", &RTDEReceiveInterface::getToolAnalogInput0, py::call_guard<py::gil_scoped_release>())
+      .def("getToolAnalogInput1", &RTDEReceiveInterface::getToolAnalogInput1, py::call_guard<py::gil_scoped_release>())
       .def("getRuntimeState", &RTDEReceiveInterface::getRuntimeState,
            DOC(ur_rtde, RTDEReceiveInterface, getRuntimeState), py::call_guard<py::gil_scoped_release>())
       .def("getRobotStatus", &RTDEReceiveInterface::getRobotStatus,
