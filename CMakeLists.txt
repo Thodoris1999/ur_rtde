@@ -75,7 +75,7 @@ if(${CODE})
 		set(Boost_USE_STATIC_LIBS ON)
 		set(Boost_ADDITIONAL_VERSIONS 1.75.0)
 	endif()
-	find_package(Boost REQUIRED COMPONENTS system thread program_options)
+	find_package(Boost REQUIRED COMPONENTS thread program_options)
 	find_package(Threads)
 
 	if(${PYTHON_BINDINGS})
@@ -204,7 +204,6 @@ if(${CODE})
 			$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
 			$<INSTALL_INTERFACE:include>)
 	target_link_libraries(rtde PUBLIC
-			${Boost_SYSTEM_LIBRARY}
 			${Boost_THREAD_LIBRARY}
 			${CMAKE_THREAD_LIBS_INIT})
 	set_target_properties(rtde PROPERTIES
